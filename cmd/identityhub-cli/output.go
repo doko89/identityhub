@@ -102,6 +102,17 @@ func asObj(v any) map[string]any {
 	return o
 }
 
+// firstCell renders the first non-blank value: a display name falling
+// back to its id when the server predates the name enrichment.
+func firstCell(vals ...any) string {
+	for _, v := range vals {
+		if s := cell(v); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
 // cell renders one decoded value: nil is blank, numbers print without a
 // decimal point when whole, lists join with commas, objects compact to
 // JSON.

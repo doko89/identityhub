@@ -56,6 +56,9 @@ export interface AppBinding {
   policy_expr?: string;
   eval_mode: string;
   effect: string;
+  username?: string;
+  user_display_name?: string;
+  group_name?: string;
 }
 
 export interface OIDCClient {
@@ -82,6 +85,8 @@ export interface AuditEntry {
   id: number;
   at: string;
   actor_user_id: string | null;
+  actor_username: string | null;
+  actor_display_name: string | null;
   application_id: string | null;
   method: string;
   result: string;
@@ -430,6 +435,8 @@ export interface AttrDef {
   key: string;
   type: string;
   multi: boolean;
+  user_editable: boolean;
+  user_visible: boolean;
 }
 
 export type AttrValue = string | number | boolean | Array<string | number | boolean>;
@@ -438,8 +445,21 @@ export function listAttrDefs(): Promise<{ defs: AttrDef[] }> {
   return getJSON("/api/admin/user-attrs");
 }
 
-export function createAttrDef(d: { key: string; type: string; multi: boolean }): Promise<{ def: AttrDef }> {
+export function createAttrDef(d: {
+  key: string;
+  type: string;
+  multi: boolean;
+  user_editable?: boolean;
+  user_visible?: boolean;
+}): Promise<{ def: AttrDef }> {
   return sendJSON("/api/admin/user-attrs", "POST", d);
+}
+
+export function updateAttrDef(
+  key: string,
+  patch: { user_editable?: boolean; user_visible?: boolean },
+): Promise<{ def: AttrDef }> {
+  return sendJSON(`/api/admin/user-attrs/${encodeURIComponent(key)}`, "PATCH", patch);
 }
 
 export function deleteAttrDef(key: string): Promise<void> {

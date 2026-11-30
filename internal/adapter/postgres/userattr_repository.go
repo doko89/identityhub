@@ -17,6 +17,18 @@ type UserAttrRepository struct {
 // NewUserAttrRepository wires a UserAttrStore on the shared pool.
 func NewUserAttrRepository(db *DB) *UserAttrRepository { return &UserAttrRepository{db: db} }
 
+const attrDefColumns = `id, attr_key, attr_type, multi, user_editable, user_visible`
+
+func scanAttrDef(row pgx.Row) (domain.UserAttrDef, error) {
+	var d domain.UserAttrDef
+	var typ string
+	if err := row.Scan(&d.ID, &d.Key, &typ, &d.Multi, &d.UserEditable, &d.UserVisible); err != nil {
+		return domain.UserAttrDef{}, err
+	}
+	d.Type = domain.UserAttrType(typ)
+	return d, nil
+}
+
 // CreateDef persists an attribute def; duplicate keys map to
 // domain.ErrConflict.
 func (r *UserAttrRepository) CreateDef(ctx context.Context, d domain.UserAttrDef) (domain.UserAttrDef, error) {
@@ -26,32 +38,36 @@ func (r *UserAttrRepository) CreateDef(ctx context.Context, d domain.UserAttrDef
 	if d.ID == uuid.Nil {
 		d.ID = uuid.New()
 	}
-	const q = `INSERT INTO user_attr_defs (id, attr_key, attr_type, multi)
-		VALUES ($1,$2,$3,$4) RETURNING id, attr_key, attr_type, multi`
-	var created domain.UserAttrDef
-	var typ string
-	if err := r.db.Pool.QueryRow(ctx, q, d.ID, d.Key, string(d.Type), d.Multi).
-		Scan(&created.ID, &created.Key, &typ, &created.Multi); err != nil {
+	const q = `INSERT INTO user_attr_defs (id, attr_key, attr_type, multi, user_editable, user_visible)
+		VALUES ($1,$2,$3,$4,$5,$6) RETURNING ` + attrDefColumns
+	created, err := scanAttrDef(r.db.Pool.QueryRow(ctx, q,
+		d.ID, d.Key, string(d.Type), d.Multi, d.UserEditable, d.UserVisible))
+	if err != nil {
 		return domain.UserAttrDef{}, mapWriteError(err)
 	}
-	created.Type = domain.UserAttrType(typ)
 	return created, nil
+}
+
+// UpdateDef replaces the self-service flags of one def; key, type and
+// multi are immutable. Unknown keys map to domain.ErrNotFound.
+func (r *UserAttrRepository) UpdateDef(ctx context.Context, key string, editable, visible bool) (domain.UserAttrDef, error) {
+	const q = `UPDATE user_attr_defs SET user_editable=$2, user_visible=$3
+		WHERE attr_key=$1 RETURNING ` + attrDefColumns
+	updated, err := scanAttrDef(r.db.Pool.QueryRow(ctx, q, key, editable, visible))
+	if err != nil {
+		return domain.UserAttrDef{}, mapWriteError(mapReadError(err))
+	}
+	return updated, nil
 }
 
 // ListDefs returns every def ordered by key.
 func (r *UserAttrRepository) ListDefs(ctx context.Context) ([]domain.UserAttrDef, error) {
-	rows, err := r.db.Pool.Query(ctx, `SELECT id, attr_key, attr_type, multi FROM user_attr_defs ORDER BY attr_key`)
+	rows, err := r.db.Pool.Query(ctx, `SELECT `+attrDefColumns+` FROM user_attr_defs ORDER BY attr_key`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.UserAttrDef, error) {
-		var d domain.UserAttrDef
-		var typ string
-		if err := row.Scan(&d.ID, &d.Key, &typ, &d.Multi); err != nil {
-			return domain.UserAttrDef{}, err
-		}
-		d.Type = domain.UserAttrType(typ)
-		return d, nil
+		return scanAttrDef(row)
 	})
 }
 

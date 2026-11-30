@@ -658,7 +658,7 @@ function BindingList({
           key={b.id}
           className="flex items-center justify-between gap-2 border-b py-1.5 last:border-b-0"
         >
-          <span>
+          <span title={bindingTitle(b)}>
             <code>{b.binding_type}</code> · {bindingTarget(b)} · {b.eval_mode}
           </span>
           <span className="flex shrink-0 items-center gap-1">
@@ -685,7 +685,25 @@ function BindingList({
 }
 
 function bindingTarget(b: AppBinding): string {
+  if (b.username !== undefined && b.username !== "") return b.username;
   if (b.user_id !== undefined) return b.user_id;
+  if (b.group_name !== undefined && b.group_name !== "") return b.group_name;
   if (b.group_id !== undefined) return b.group_id;
   return b.policy_expr ?? "—";
+}
+
+// bindingTitle keeps the raw id (and display name, when it differs from
+// the username) one hover away while the row shows the name.
+function bindingTitle(b: AppBinding): string | undefined {
+  if (b.user_id !== undefined) {
+    const name =
+      b.user_display_name !== undefined &&
+      b.user_display_name !== "" &&
+      b.user_display_name !== b.username
+        ? `${b.user_display_name} · `
+        : "";
+    return `${name}${b.user_id}`;
+  }
+  if (b.group_id !== undefined) return b.group_id;
+  return undefined;
 }

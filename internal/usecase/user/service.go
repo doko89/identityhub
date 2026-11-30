@@ -412,20 +412,59 @@ func (s *Service) SyncFromDirectory(ctx context.Context, snap domain.DirectorySn
 }
 
 // CreateAttrDef registers a custom attribute. Keys double as the wire
-// names on LDAP, OIDC and SAML; validation rejects reserved names.
-func (s *Service) CreateAttrDef(ctx context.Context, actorID uuid.UUID, key string, typ domain.UserAttrType, multi bool) (domain.UserAttrDef, error) {
+// names on LDAP, OIDC and SAML; validation rejects reserved names. The
+// caller carries the self-service flags (the HTTP layer defaults omitted
+// ones to editable=false, visible=true).
+func (s *Service) CreateAttrDef(ctx context.Context, actorID uuid.UUID, d domain.UserAttrDef) (domain.UserAttrDef, error) {
 	if s.attrs == nil {
 		return domain.UserAttrDef{}, errors.New("user: attribute store is not configured")
 	}
-	d, err := s.attrs.CreateDef(ctx, domain.UserAttrDef{Key: key, Type: typ, Multi: multi})
+	created, err := s.attrs.CreateDef(ctx, d)
 	if err != nil {
 		return domain.UserAttrDef{}, err
 	}
 	_ = s.audit.Record(ctx, domain.AuditEntry{
 		ActorUserID: &actorID, Method: domain.MethodPassword, Result: domain.ResultSuccess,
-		Detail: map[string]any{"action": audit.ActionAttrDefCreate, "key": key},
+		Detail: map[string]any{"action": audit.ActionAttrDefCreate, "key": created.Key},
 	})
-	return d, nil
+	return created, nil
+}
+
+// UpdateAttrDef replaces the self-service flags of one def; key, type
+// and multi are immutable so existing values keep their meaning.
+func (s *Service) UpdateAttrDef(ctx context.Context, actorID uuid.UUID, key string, editable, visible bool) (domain.UserAttrDef, error) {
+	if s.attrs == nil {
+		return domain.UserAttrDef{}, errors.New("user: attribute store is not configured")
+	}
+	defs, err := s.attrs.ListDefs(ctx)
+	if err != nil {
+		return domain.UserAttrDef{}, err
+	}
+	var current *domain.UserAttrDef
+	for i, d := range defs {
+		if d.Key == key {
+			current = &defs[i]
+			break
+		}
+	}
+	if current == nil {
+		return domain.UserAttrDef{}, domain.ErrNotFound
+	}
+	merged := *current
+	merged.UserEditable, merged.UserVisible = editable, visible
+	if err := merged.Validate(); err != nil {
+		return domain.UserAttrDef{}, err
+	}
+	updated, err := s.attrs.UpdateDef(ctx, key, editable, visible)
+	if err != nil {
+		return domain.UserAttrDef{}, err
+	}
+	_ = s.audit.Record(ctx, domain.AuditEntry{
+		ActorUserID: &actorID, Method: domain.MethodPassword, Result: domain.ResultSuccess,
+		Detail: map[string]any{"action": audit.ActionAttrDefUpdate, "key": key,
+			"user_editable": editable, "user_visible": visible},
+	})
+	return updated, nil
 }
 
 // ListAttrDefs returns every attribute def ordered by key.
@@ -517,6 +556,94 @@ func (s *Service) SetUserAttrs(ctx context.Context, actorID, userID uuid.UUID, i
 		return nil, err
 	}
 	return domain.TypedAttrValues(defs, values), nil
+}
+
+// ListOwnAttrDefs returns the defs visible to the user themselves,
+// ordered by key. Hidden defs are admin-maintained machine data: they
+// stay out of self-service but still ride LDAP, OIDC and SAML.
+func (s *Service) ListOwnAttrDefs(ctx context.Context) ([]domain.UserAttrDef, error) {
+	if s.attrs == nil {
+		return nil, errors.New("user: attribute store is not configured")
+	}
+	defs, err := s.attrs.ListDefs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.UserAttrDef, 0, len(defs))
+	for _, d := range defs {
+		if d.UserVisible {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+// GetOwnAttrs returns the session user's own custom attributes, limited
+// to visible defs.
+func (s *Service) GetOwnAttrs(ctx context.Context, userID uuid.UUID) (map[string]any, error) {
+	if s.attrs == nil {
+		return nil, errors.New("user: attribute store is not configured")
+	}
+	if _, err := s.users.ByID(ctx, userID); err != nil {
+		return nil, err
+	}
+	defs, err := s.ListOwnAttrDefs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	values, err := s.attrs.ValuesOfUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return domain.TypedAttrValues(defs, values), nil
+}
+
+// SetOwnAttrs lets the user set their own values for user-editable keys
+// (scalar or array per key, null clears) and returns the visible typed
+// map. Unknown keys fail validation; known but admin-only keys are
+// forbidden. The write is sourced 'user' so provenance stays honest.
+func (s *Service) SetOwnAttrs(ctx context.Context, userID uuid.UUID, input map[string]any) (map[string]any, error) {
+	if s.attrs == nil {
+		return nil, errors.New("user: attribute store is not configured")
+	}
+	if _, err := s.users.ByID(ctx, userID); err != nil {
+		return nil, err
+	}
+	defs, err := s.attrs.ListDefs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := domain.NormalizeAttrInput(input)
+	if err != nil {
+		return nil, err
+	}
+	canonical, err := domain.ValidateAttrValues(defs, raw)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[string]domain.UserAttrDef, len(defs))
+	for _, d := range defs {
+		byKey[d.Key] = d
+	}
+	byID := make(map[uuid.UUID][]string, len(canonical))
+	keys := make([]string, 0, len(canonical))
+	for key, vals := range canonical {
+		if !byKey[key].UserEditable {
+			return nil, fmt.Errorf("%w: attribute %q is read-only", domain.ErrForbidden, key)
+		}
+		byID[byKey[key].ID] = vals
+		keys = append(keys, key)
+	}
+	if err := s.attrs.SetValues(ctx, userID, byID, domain.UserAttrUser); err != nil {
+		return nil, err
+	}
+	_ = s.audit.Record(ctx, domain.AuditEntry{
+		ActorUserID: &userID, Method: domain.MethodPassword, Result: domain.ResultSuccess,
+		Detail: map[string]any{
+			"action": audit.ActionUserAttrsUpdate, "target_user_id": userID.String(), "keys": keys,
+		},
+	})
+	return s.GetOwnAttrs(ctx, userID)
 }
 
 // applyAdminMapping adds synced directory members of adminGroupDN to

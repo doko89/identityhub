@@ -139,21 +139,42 @@ type BindingRepository struct {
 // NewBindingRepository wires a BindingStore on the shared pool.
 func NewBindingRepository(db *DB) *BindingRepository { return &BindingRepository{db: db} }
 
+// bindingSelect reads bindings with the target user/group names riding
+// along via LEFT JOINs, so admin surfaces can show names instead of raw
+// UUIDs.
+const bindingSelect = `SELECT b.id, b.application_id, b.binding_type, b.user_id, b.group_id,
+		b.policy_expr, b.eval_mode, b.effect, u.username, u.display_name, g.name
+		FROM app_bindings b
+		LEFT JOIN users u ON u.id = b.user_id
+		LEFT JOIN groups g ON g.id = b.group_id`
+
 func scanBinding(row pgx.Row) (domain.AppBinding, error) {
 	var b domain.AppBinding
 	var bindingType, evalMode, effect string
-	err := row.Scan(&b.ID, &b.ApplicationID, &bindingType, &b.UserID, &b.GroupID, &b.PolicyExpr, &evalMode, &effect)
+	var username, displayName, groupName *string
+	err := row.Scan(&b.ID, &b.ApplicationID, &bindingType, &b.UserID, &b.GroupID,
+		&b.PolicyExpr, &evalMode, &effect, &username, &displayName, &groupName)
 	if err != nil {
 		return domain.AppBinding{}, err
 	}
 	b.BindingType = domain.BindingType(bindingType)
 	b.EvalMode = domain.EvalMode(evalMode)
 	b.Effect = domain.BindingEffect(effect)
+	if username != nil {
+		b.Username = *username
+	}
+	if displayName != nil {
+		b.UserDisplayName = *displayName
+	}
+	if groupName != nil {
+		b.GroupName = *groupName
+	}
 	return b, nil
 }
 
 // Create inserts a binding. The usecase validates the one-of invariant;
-// the repository maps FK violations to the caller's error as-is.
+// the repository maps FK violations to the caller's error as-is. The
+// returned row is re-read with the name JOINs, like ForApplication.
 func (r *BindingRepository) Create(ctx context.Context, b domain.AppBinding) (domain.AppBinding, error) {
 	if b.ID == uuid.Nil {
 		b.ID = uuid.New()
@@ -165,20 +186,21 @@ func (r *BindingRepository) Create(ctx context.Context, b domain.AppBinding) (do
 		b.Effect = domain.EffectAllow
 	}
 	const q = `INSERT INTO app_bindings (id, application_id, binding_type, user_id, group_id, policy_expr, eval_mode, effect)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-		RETURNING id, application_id, binding_type, user_id, group_id, policy_expr, eval_mode, effect`
-	created, err := scanBinding(r.db.Pool.QueryRow(ctx, q, b.ID, b.ApplicationID,
-		string(b.BindingType), b.UserID, b.GroupID, b.PolicyExpr, string(b.EvalMode), string(b.Effect)))
-	if err != nil {
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`
+	if _, err := r.db.Pool.Exec(ctx, q, b.ID, b.ApplicationID,
+		string(b.BindingType), b.UserID, b.GroupID, b.PolicyExpr, string(b.EvalMode), string(b.Effect)); err != nil {
 		return domain.AppBinding{}, mapWriteError(err)
+	}
+	created, err := scanBinding(r.db.Pool.QueryRow(ctx, bindingSelect+` WHERE b.id = $1`, b.ID))
+	if err != nil {
+		return domain.AppBinding{}, err
 	}
 	return created, nil
 }
 
 // ForApplication lists every binding of one application.
 func (r *BindingRepository) ForApplication(ctx context.Context, appID uuid.UUID) ([]domain.AppBinding, error) {
-	const q = `SELECT id, application_id, binding_type, user_id, group_id, policy_expr, eval_mode, effect
-		FROM app_bindings WHERE application_id = $1 ORDER BY effect, binding_type, policy_expr`
+	const q = bindingSelect + ` WHERE b.application_id = $1 ORDER BY b.effect, b.binding_type, b.policy_expr`
 	rows, err := r.db.Pool.Query(ctx, q, appID)
 	if err != nil {
 		return nil, err

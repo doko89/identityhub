@@ -314,6 +314,17 @@ func (f *fakeAttrs) ListDefs(_ context.Context) ([]domain.UserAttrDef, error) {
 	return out, nil
 }
 
+func (f *fakeAttrs) UpdateDef(_ context.Context, key string, editable, visible bool) (domain.UserAttrDef, error) {
+	d, ok := f.defs[key]
+	if !ok {
+		return domain.UserAttrDef{}, domain.ErrNotFound
+	}
+	d.UserEditable, d.UserVisible = editable, visible
+	f.defs[key] = d
+	f.byID[d.ID] = d
+	return d, nil
+}
+
 func (f *fakeAttrs) DeleteDef(_ context.Context, key string) error {
 	d, ok := f.defs[key]
 	if !ok {
@@ -1125,6 +1136,112 @@ func TestAdminUserAttrs(t *testing.T) {
 	}
 }
 
+func TestOwnAttrsSelfService(t *testing.T) {
+	root := localUser("root", "root-password-12")
+	ara := localUser("ara", "ara-password-123")
+	h := newAPI(t, root, ara)
+	_ = h.groups.AddMember(context.Background(), root.ID, h.admin.ID)
+	h.login(t, "root", "root-password-12")
+	araID := ara.ID.String()
+
+	mkdef := func(key, typ string, flags map[string]any) map[string]any {
+		t.Helper()
+		body := map[string]any{"key": key, "type": typ}
+		for k, v := range flags {
+			body[k] = v
+		}
+		code, out := h.do(http.MethodPost, "/api/admin/user-attrs", body)
+		if code != http.StatusCreated {
+			t.Fatalf("create def %s = %d, %v", key, code, out)
+		}
+		return out["def"].(map[string]any)
+	}
+	phone := mkdef("phone", "string", map[string]any{"user_editable": true, "user_visible": true})
+	if phone["user_editable"] != true || phone["user_visible"] != true {
+		t.Fatalf("phone def = %v", phone)
+	}
+	// Omitted flags default to admin-only edits, user-visible.
+	dept := mkdef("dept", "string", nil)
+	if dept["user_editable"] != false || dept["user_visible"] != true {
+		t.Fatalf("dept defaults = %v", dept)
+	}
+	mkdef("secret", "string", map[string]any{"user_visible": false})
+	// Editable-implies-visible is enforced at creation.
+	if code, _ := h.do(http.MethodPost, "/api/admin/user-attrs", map[string]any{
+		"key": "bad", "type": "string", "user_editable": true, "user_visible": false,
+	}); code != http.StatusBadRequest {
+		t.Fatalf("hidden editable create = %d, want 400", code)
+	}
+
+	// Flag update: flip, omit-keep, and the error cases.
+	code, out := h.do(http.MethodPatch, "/api/admin/user-attrs/dept", map[string]any{
+		"user_editable": true,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("patch def = %d, %v", code, out)
+	}
+	if def := out["def"].(map[string]any); def["user_editable"] != true || def["user_visible"] != true {
+		t.Fatalf("patched def = %v, want editable with visible kept", def)
+	}
+	if code, _ := h.do(http.MethodPatch, "/api/admin/user-attrs/dept", map[string]any{
+		"user_visible": false,
+	}); code != http.StatusBadRequest {
+		t.Fatalf("hide editable = %d, want 400", code)
+	}
+	if code, _ := h.do(http.MethodPatch, "/api/admin/user-attrs/nosuch", map[string]any{
+		"user_visible": false,
+	}); code != http.StatusNotFound {
+		t.Fatalf("patch unknown = %d, want 404", code)
+	}
+	// Back to admin-only for the self-service assertions below.
+	if code, _ := h.do(http.MethodPatch, "/api/admin/user-attrs/dept", map[string]any{
+		"user_editable": false,
+	}); code != http.StatusOK {
+		t.Fatalf("patch back = %d, want 200", code)
+	}
+
+	// Admin seeds every value, including the hidden one.
+	if code, _ := h.do(http.MethodPut, "/api/admin/users/"+araID+"/attrs", map[string]any{
+		"dept": "eng", "secret": "s3cr3t",
+	}); code != http.StatusOK {
+		t.Fatalf("seed = %d, want 200", code)
+	}
+
+	// Self-service as ara: visible defs/values only, secret absent.
+	h.login(t, "ara", "ara-password-123")
+	code, out = h.do(http.MethodGet, "/api/account/attrs", nil)
+	if code != http.StatusOK {
+		t.Fatalf("get own = %d, %v", code, out)
+	}
+	if len(out["defs"].([]any)) != 2 {
+		t.Fatalf("own defs = %v, want phone + dept", out["defs"])
+	}
+	attrs := out["attrs"].(map[string]any)
+	if len(attrs) != 1 || attrs["dept"] != "eng" {
+		t.Fatalf("own attrs = %v, want dept only", attrs)
+	}
+	code, out = h.do(http.MethodPut, "/api/account/attrs", map[string]any{"phone": "555-0100"})
+	if code != http.StatusOK || out["attrs"].(map[string]any)["phone"] != "555-0100" {
+		t.Fatalf("set own = %d, %v", code, out)
+	}
+	if _, hidden := out["attrs"].(map[string]any)["secret"]; hidden {
+		t.Fatalf("set own leaked the secret: %v", out["attrs"])
+	}
+	if code, _ := h.do(http.MethodPut, "/api/account/attrs", map[string]any{"dept": "ops"}); code != http.StatusForbidden {
+		t.Fatalf("write admin-only = %d, want 403", code)
+	}
+	if code, _ := h.do(http.MethodPut, "/api/account/attrs", map[string]any{"nosuch": "x"}); code != http.StatusBadRequest {
+		t.Fatalf("write unknown = %d, want 400", code)
+	}
+	// Anonymous is bounced.
+	if code, _ := h.do(http.MethodPost, "/api/auth/logout", nil); code != http.StatusNoContent {
+		t.Fatalf("logout = %d", code)
+	}
+	if code, _ := h.do(http.MethodGet, "/api/account/attrs", nil); code != http.StatusUnauthorized {
+		t.Fatalf("anonymous get own = %d, want 401", code)
+	}
+}
+
 func TestAdminSetPassword(t *testing.T) {
 	root := localUser("root", "root-password-12")
 	ara := localUser("ara", "old-password-12")
@@ -1254,5 +1371,77 @@ func TestAdminAuditAndLDAPTest(t *testing.T) {
 	code, out = h.do(http.MethodPost, "/api/admin/ldap/test", nil)
 	if code != http.StatusOK || out["configured"] != false {
 		t.Fatalf("ldap test disabled = %d, %v", code, out)
+	}
+}
+
+func TestAdminAuditActorNames(t *testing.T) {
+	root := localUser("root", "root-password-12")
+	bob := localUser("bob", "bob-password-12")
+	bob.DisplayName = "Bob B"
+	h := newAPI(t, root, bob)
+	_ = h.groups.AddMember(context.Background(), root.ID, h.admin.ID)
+	h.login(t, "root", "root-password-12")
+
+	// One entry carrying the read-model name enrichment.
+	uid := bob.ID
+	h.audits.entries = append(h.audits.entries, domain.AuditEntry{
+		ID: 7, At: time.Now().UTC(), ActorUserID: &uid,
+		ActorUsername: "bob", ActorDisplayName: "Bob B",
+		Method: domain.MethodPassword, Result: domain.ResultSuccess, IP: "10.0.0.1",
+		Detail: map[string]any{"action": "login"},
+	})
+
+	code, out := h.do(http.MethodGet, "/api/admin/audit", nil)
+	if code != http.StatusOK {
+		t.Fatalf("audit = %d, %v", code, out)
+	}
+	found := false
+	for _, e := range out["entries"].([]any) {
+		m := e.(map[string]any)
+		if m["actor_username"] == "bob" {
+			found = true
+			if m["actor_display_name"] != "Bob B" || m["actor_user_id"] != bob.ID.String() {
+				t.Fatalf("actor fields = %v", m)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("entries miss actor_username: %v", out["entries"])
+	}
+
+	// The actor filter accepts the username (and email) the table shows.
+	// The fake store ignores the actor id, so these assert resolve+parse.
+	for _, actor := range []string{"bob", "bob@example.com"} {
+		if code, _ := h.do(http.MethodGet, "/api/admin/audit?actor="+actor, nil); code != http.StatusOK {
+			t.Errorf("audit?actor=%s = %d, want 200", actor, code)
+		}
+	}
+	// Unknown names still 400 like malformed ids.
+	if code, _ := h.do(http.MethodGet, "/api/admin/audit?actor=no-such-user", nil); code != http.StatusBadRequest {
+		t.Errorf("audit?actor=no-such-user = %d, want 400", code)
+	}
+}
+
+func TestBindingJSONCarriesNames(t *testing.T) {
+	uid, gid := uuid.New(), uuid.New()
+	u := bindingJSON(domain.AppBinding{ID: uuid.New(), ApplicationID: uuid.New(),
+		BindingType: domain.BindingUser, UserID: &uid, Username: "bob", UserDisplayName: "Bob B",
+		EvalMode: domain.EvalAny, Effect: domain.EffectAllow})
+	if u["username"] != "bob" || u["user_display_name"] != "Bob B" || u["user_id"] != uid.String() {
+		t.Fatalf("user binding JSON = %v", u)
+	}
+	g := bindingJSON(domain.AppBinding{ID: uuid.New(), ApplicationID: uuid.New(),
+		BindingType: domain.BindingGroup, GroupID: &gid, GroupName: "eng",
+		EvalMode: domain.EvalAny, Effect: domain.EffectDeny})
+	if g["group_name"] != "eng" || g["group_id"] != gid.String() {
+		t.Fatalf("group binding JSON = %v", g)
+	}
+	// Bare rows (predating the enrichment) omit the name keys.
+	bare := bindingJSON(domain.AppBinding{ID: uuid.New(), ApplicationID: uuid.New(),
+		BindingType: domain.BindingPolicy, PolicyExpr: "mfa", EvalMode: domain.EvalAny, Effect: domain.EffectAllow})
+	for _, k := range []string{"username", "user_display_name", "group_name"} {
+		if _, ok := bare[k]; ok {
+			t.Fatalf("bare binding JSON carries %q: %v", k, bare)
+		}
 	}
 }

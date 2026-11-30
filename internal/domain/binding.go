@@ -48,6 +48,12 @@ type AppBinding struct {
 	PolicyExpr    string
 	EvalMode      EvalMode
 	Effect        BindingEffect
+	// Username/UserDisplayName/GroupName are read-model enrichments
+	// (JOINed on read) so admin surfaces can show names instead of raw
+	// UUIDs. Each is empty when the binding has no such target.
+	Username        string
+	UserDisplayName string
+	GroupName       string
 }
 
 // BindingStore persists visibility bindings.

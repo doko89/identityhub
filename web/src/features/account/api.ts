@@ -130,3 +130,46 @@ export async function revokeAPIKey(id: string): Promise<void> {
     throw await toApiError(res);
   }
 }
+
+// ---------- own custom attributes ----------
+
+// OwnAttrDef mirrors the admin AttrDef shape for the keys visible to the
+// session user. Hidden defs never appear here.
+export interface OwnAttrDef {
+  key: string;
+  type: string;
+  multi: boolean;
+  user_editable: boolean;
+  user_visible: boolean;
+}
+
+export type OwnAttrValue = string | number | boolean | Array<string | number | boolean>;
+
+// getOwnAttrs returns the visible defs plus the user's typed values in
+// one fetch, so the account page can render editors immediately.
+export async function getOwnAttrs(): Promise<{
+  defs: OwnAttrDef[];
+  attrs: Record<string, OwnAttrValue>;
+}> {
+  const res = await fetch("/api/account/attrs");
+  if (!res.ok) {
+    throw await toApiError(res);
+  }
+  return (await res.json()) as { defs: OwnAttrDef[]; attrs: Record<string, OwnAttrValue> };
+}
+
+// setOwnAttrs sets the user's own values for user-editable keys (null
+// clears). Writing an admin-only key is forbidden.
+export async function setOwnAttrs(
+  attrs: Record<string, OwnAttrValue | null>,
+): Promise<{ attrs: Record<string, OwnAttrValue> }> {
+  const res = await fetch("/api/account/attrs", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(attrs),
+  });
+  if (!res.ok) {
+    throw await toApiError(res);
+  }
+  return (await res.json()) as { attrs: Record<string, OwnAttrValue> };
+}

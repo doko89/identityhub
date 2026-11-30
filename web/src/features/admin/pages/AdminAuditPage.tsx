@@ -128,7 +128,7 @@ export function AdminAuditPage() {
             <SelectItem value="failure">failure</SelectItem>
           </SelectContent>
         </Select>
-        <Input name="actor" placeholder="Actor user ID" aria-label="Filter by actor" className="w-44" />
+        <Input name="actor" placeholder="Actor username or ID" aria-label="Filter by actor" className="w-48" />
         <Input name="app" placeholder="Application ID" aria-label="Filter by app" className="w-44" />
         <Input name="since" type="datetime-local" aria-label="Filter from" className="w-48" />
         <Input name="until" type="datetime-local" aria-label="Filter until" className="w-48" />
@@ -166,8 +166,8 @@ export function AdminAuditPage() {
                 {entries.map((e) => (
                   <TableRow key={e.id}>
                     <TableCell>{formatTime(e.at)}</TableCell>
-                    <TableCell className="max-w-36 overflow-hidden text-ellipsis">
-                      {e.actor_user_id ?? "—"}
+                    <TableCell className="max-w-36 overflow-hidden text-ellipsis" title={actorTitle(e)}>
+                      {e.actor_username ?? e.actor_user_id ?? "—"}
                     </TableCell>
                     <TableCell>{e.method}</TableCell>
                     <TableCell>
@@ -196,6 +196,17 @@ export function AdminAuditPage() {
 function formatTime(at: string): string {
   const t = new Date(at);
   return Number.isNaN(t.getTime()) ? at : t.toLocaleString();
+}
+
+// actorTitle keeps the raw id (and display name, when it differs from
+// the username) one hover away while the cell shows the username.
+function actorTitle(e: AuditEntry): string | undefined {
+  if (e.actor_user_id === null) return undefined;
+  const name =
+    e.actor_display_name !== null && e.actor_display_name !== e.actor_username
+      ? `${e.actor_display_name} · `
+      : "";
+  return `${name}${e.actor_user_id}`;
 }
 
 function formatDetail(detail: unknown): string {

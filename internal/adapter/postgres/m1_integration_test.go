@@ -54,6 +54,9 @@ func TestAuditAppendAndList(t *testing.T) {
 	if got.Method != domain.MethodPassword || got.Result != domain.ResultSuccess || got.IP != "10.0.0.9" {
 		t.Errorf("entry = %+v", got)
 	}
+	if got.ActorUsername != u.Username {
+		t.Errorf("ActorUsername = %q, want %q", got.ActorUsername, u.Username)
+	}
 	if got.Detail["action"] != "login" {
 		t.Errorf("detail = %v", got.Detail)
 	}

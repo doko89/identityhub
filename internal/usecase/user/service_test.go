@@ -416,6 +416,20 @@ func (f *fakeAttrs) ListDefs(_ context.Context) ([]domain.UserAttrDef, error) {
 	return out, nil
 }
 
+func (f *fakeAttrs) UpdateDef(_ context.Context, key string, editable, visible bool) (domain.UserAttrDef, error) {
+	if f.err != nil {
+		return domain.UserAttrDef{}, f.err
+	}
+	d, ok := f.defs[key]
+	if !ok {
+		return domain.UserAttrDef{}, domain.ErrNotFound
+	}
+	d.UserEditable, d.UserVisible = editable, visible
+	f.defs[key] = d
+	f.byID[d.ID] = d
+	return d, nil
+}
+
 func (f *fakeAttrs) DeleteDef(_ context.Context, key string) error {
 	if f.err != nil {
 		return f.err
@@ -1281,21 +1295,29 @@ func TestAttrDefCRUD(t *testing.T) {
 	ctx := context.Background()
 	actor := uuid.New()
 
-	d, err := h.svc.CreateAttrDef(ctx, actor, "dept", domain.UserAttrString, false)
+	mkdef := func(key string, typ domain.UserAttrType, multi bool) domain.UserAttrDef {
+		return domain.UserAttrDef{Key: key, Type: typ, Multi: multi}
+	}
+	d, err := h.svc.CreateAttrDef(ctx, actor, mkdef("dept", domain.UserAttrString, false))
 	if err != nil {
 		t.Fatalf("CreateAttrDef: %v", err)
 	}
 	if d.Key != "dept" || d.Type != domain.UserAttrString || d.Multi {
 		t.Fatalf("def = %+v", d)
 	}
-	if _, err := h.svc.CreateAttrDef(ctx, actor, "dept", domain.UserAttrString, false); !errors.Is(err, domain.ErrConflict) {
+	if _, err := h.svc.CreateAttrDef(ctx, actor, mkdef("dept", domain.UserAttrString, false)); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("duplicate err = %v, want ErrConflict", err)
 	}
-	if _, err := h.svc.CreateAttrDef(ctx, actor, "sub", domain.UserAttrString, false); !errors.Is(err, domain.ErrValidation) {
+	if _, err := h.svc.CreateAttrDef(ctx, actor, mkdef("sub", domain.UserAttrString, false)); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("reserved err = %v, want ErrValidation", err)
 	}
-	if _, err := h.svc.CreateAttrDef(ctx, actor, "Bad Key", domain.UserAttrString, false); !errors.Is(err, domain.ErrValidation) {
+	if _, err := h.svc.CreateAttrDef(ctx, actor, mkdef("Bad Key", domain.UserAttrString, false)); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("bad key err = %v, want ErrValidation", err)
+	}
+	// Editable-implies-visible is enforced at creation.
+	hiddenEdit := domain.UserAttrDef{Key: "secret", Type: domain.UserAttrString, UserEditable: true}
+	if _, err := h.svc.CreateAttrDef(ctx, actor, hiddenEdit); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("hidden editable err = %v, want ErrValidation", err)
 	}
 	defs, err := h.svc.ListAttrDefs(ctx)
 	if err != nil || len(defs) != 1 || defs[0].Key != "dept" {
@@ -1374,6 +1396,106 @@ func TestSetGetUserAttrs(t *testing.T) {
 	}
 	if got, _ := h.svc.GetUserAttrs(ctx, u.ID); len(got) != 2 {
 		t.Fatalf("after def delete = %v, want 2 keys", got)
+	}
+}
+
+func TestUpdateAttrDef(t *testing.T) {
+	h, attrs := newAttrHarness(t)
+	ctx := context.Background()
+	actor := uuid.New()
+	if _, err := attrs.CreateDef(ctx, domain.UserAttrDef{
+		Key: "dept", Type: domain.UserAttrString, UserVisible: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := h.svc.UpdateAttrDef(ctx, actor, "dept", true, true)
+	if err != nil {
+		t.Fatalf("UpdateAttrDef: %v", err)
+	}
+	if !updated.UserEditable || !updated.UserVisible {
+		t.Fatalf("updated = %+v, want both flags set", updated)
+	}
+	if updated.Key != "dept" || updated.Type != domain.UserAttrString || updated.Multi {
+		t.Fatalf("immutable fields moved: %+v", updated)
+	}
+	// Editable-implies-visible is enforced on update too.
+	if _, err := h.svc.UpdateAttrDef(ctx, actor, "dept", true, false); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("hidden editable err = %v, want ErrValidation", err)
+	}
+	if _, err := h.svc.UpdateAttrDef(ctx, actor, "nosuch", false, true); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown key err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestOwnAttrs(t *testing.T) {
+	u := localUser("ara")
+	h, attrs := newAttrHarness(t)
+	h.users.put(u)
+	ctx := context.Background()
+	actor := uuid.New()
+	phone, err := attrs.CreateDef(ctx, domain.UserAttrDef{
+		Key: "phone", Type: domain.UserAttrString, UserEditable: true, UserVisible: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []domain.UserAttrDef{
+		{Key: "dept", Type: domain.UserAttrString, UserVisible: true},
+		{Key: "secret", Type: domain.UserAttrString},
+	} {
+		if _, err := attrs.CreateDef(ctx, d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Admin seeds every value, including the hidden one.
+	if _, err := h.svc.SetUserAttrs(ctx, actor, u.ID, map[string]any{
+		"dept": "eng", "secret": "s3cr3t",
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	// Self-service sees visible defs/values only.
+	own, err := h.svc.ListOwnAttrDefs(ctx)
+	if err != nil {
+		t.Fatalf("ListOwnAttrDefs: %v", err)
+	}
+	if len(own) != 2 {
+		t.Fatalf("own defs = %v, want phone + dept", own)
+	}
+	got, err := h.svc.GetOwnAttrs(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("GetOwnAttrs: %v", err)
+	}
+	if !reflect.DeepEqual(got, map[string]any{"dept": "eng"}) {
+		t.Fatalf("GetOwnAttrs = %v, want dept only", got)
+	}
+	// The user sets their editable key; the write is user-sourced and
+	// the response still hides the secret.
+	got, err = h.svc.SetOwnAttrs(ctx, u.ID, map[string]any{"phone": "555-0100"})
+	if err != nil {
+		t.Fatalf("SetOwnAttrs: %v", err)
+	}
+	if !reflect.DeepEqual(got, map[string]any{"dept": "eng", "phone": "555-0100"}) {
+		t.Fatalf("SetOwnAttrs = %v", got)
+	}
+	if s := attrs.sources[u.ID][phone.ID]; s != domain.UserAttrUser {
+		t.Fatalf("source = %q, want user", s)
+	}
+	// Admin-only keys are forbidden, unknown keys fail validation, and
+	// neither partial-writes anything.
+	if _, err := h.svc.SetOwnAttrs(ctx, u.ID, map[string]any{"dept": "ops"}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("admin-only err = %v, want ErrForbidden", err)
+	}
+	if _, err := h.svc.SetOwnAttrs(ctx, u.ID, map[string]any{"nosuch": "x"}); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("unknown key err = %v, want ErrValidation", err)
+	}
+	if got, _ := h.svc.GetUserAttrs(ctx, u.ID); got["dept"] != "eng" {
+		t.Fatalf("rejected writes leaked: %v", got)
+	}
+	if _, err := h.svc.GetOwnAttrs(ctx, uuid.New()); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("unknown user GetOwnAttrs err = %v, want ErrNotFound", err)
+	}
+	if _, err := h.svc.SetOwnAttrs(ctx, uuid.New(), map[string]any{"phone": "x"}); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("unknown user SetOwnAttrs err = %v, want ErrNotFound", err)
 	}
 }
 

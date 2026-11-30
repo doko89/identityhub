@@ -10,7 +10,8 @@ import (
 
 const attrsUsage = `usage:
   attrs defs list
-  attrs defs create --key KEY --type string|number|boolean [--multi]
+  attrs defs create --key KEY --type string|number|boolean [--multi] [--editable] [--visible=true|false]
+  attrs defs update [--editable=true|false] [--visible=true|false] <key>
   attrs defs delete <key>
   attrs get <user-id>
   attrs set --set key=value [--set key=value] [--clear key] <user-id>`
@@ -40,6 +41,8 @@ func attrsDefsCmd(ctx context.Context, c *Client, out *output, args []string) er
 		return attrsDefsList(ctx, c, out, args[1:])
 	case "create":
 		return attrsDefsCreate(ctx, c, out, args[1:])
+	case "update":
+		return attrsDefsUpdate(ctx, c, out, args[1:])
 	case "delete":
 		return attrsDefsDelete(ctx, c, out, args[1:])
 	default:
@@ -47,7 +50,12 @@ func attrsDefsCmd(ctx context.Context, c *Client, out *output, args []string) er
 	}
 }
 
-var attrDefHeader = []string{"KEY", "TYPE", "MULTI"}
+var attrDefHeader = []string{"KEY", "TYPE", "MULTI", "EDITABLE", "VISIBLE"}
+
+func attrDefRow(d map[string]any) []string {
+	return []string{cell(d["key"]), cell(d["type"]), cell(d["multi"]),
+		cell(d["user_editable"]), cell(d["user_visible"])}
+}
 
 func attrsDefsList(ctx context.Context, c *Client, out *output, args []string) error {
 	if len(args) != 0 {
@@ -62,8 +70,7 @@ func attrsDefsList(ctx context.Context, c *Client, out *output, args []string) e
 	}
 	var rows [][]string
 	for _, e := range objList(resp, "defs") {
-		d := asObj(e)
-		rows = append(rows, []string{cell(d["key"]), cell(d["type"]), cell(d["multi"])})
+		rows = append(rows, attrDefRow(asObj(e)))
 	}
 	out.table(attrDefHeader, rows)
 	return nil
@@ -74,6 +81,8 @@ func attrsDefsCreate(ctx context.Context, c *Client, out *output, args []string)
 	key := fs.String("key", "", "attribute key, lowercase LDAP-safe (required)")
 	typ := fs.String("type", "", "string|number|boolean (required)")
 	multi := fs.Bool("multi", false, "allow multiple values")
+	editable := fs.Bool("editable", false, "let the user set their own value")
+	visible := fs.Bool("visible", true, "let the user see the value on their account page")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -82,6 +91,7 @@ func attrsDefsCreate(ctx context.Context, c *Client, out *output, args []string)
 	}
 	resp, err := c.do(ctx, "POST", "/api/admin/user-attrs", nil, map[string]any{
 		"key": *key, "type": *typ, "multi": *multi,
+		"user_editable": *editable, "user_visible": *visible,
 	})
 	if err != nil {
 		return err
@@ -89,8 +99,44 @@ func attrsDefsCreate(ctx context.Context, c *Client, out *output, args []string)
 	if out.json {
 		return out.printJSON(resp)
 	}
-	d := obj(resp, "def")
-	out.table(attrDefHeader, [][]string{{cell(d["key"]), cell(d["type"]), cell(d["multi"])}})
+	out.table(attrDefHeader, [][]string{attrDefRow(obj(resp, "def"))})
+	return nil
+}
+
+func attrsDefsUpdate(ctx context.Context, c *Client, out *output, args []string) error {
+	fs := flag.NewFlagSet("attrs defs update", flag.ContinueOnError)
+	editable := &optional{}
+	visible := &optional{}
+	fs.Var(editable, "editable", "true|false (omitted keeps the value)")
+	fs.Var(visible, "visible", "true|false (omitted keeps the value)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	rest := fs.Args()
+	if len(rest) != 1 {
+		return usagef("attrs defs update [--editable=true|false] [--visible=true|false] <key>")
+	}
+	body := map[string]any{}
+	for name, o := range map[string]*optional{"user_editable": editable, "user_visible": visible} {
+		v, ok, err := o.optBool()
+		if err != nil {
+			return usagef("invalid --%s: want true or false", strings.TrimPrefix(name, "user_"))
+		}
+		if ok {
+			body[name] = v
+		}
+	}
+	if len(body) == 0 {
+		return usagef("attrs defs update needs at least one of --editable, --visible")
+	}
+	resp, err := c.do(ctx, "PATCH", "/api/admin/user-attrs/"+rest[0], nil, body)
+	if err != nil {
+		return err
+	}
+	if out.json {
+		return out.printJSON(resp)
+	}
+	out.table(attrDefHeader, [][]string{attrDefRow(obj(resp, "def"))})
 	return nil
 }
 

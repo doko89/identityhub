@@ -282,6 +282,15 @@ func bindingJSON(b domain.AppBinding) map[string]any {
 	if b.PolicyExpr != "" {
 		out["policy_expr"] = b.PolicyExpr
 	}
+	if b.Username != "" {
+		out["username"] = b.Username
+	}
+	if b.UserDisplayName != "" {
+		out["user_display_name"] = b.UserDisplayName
+	}
+	if b.GroupName != "" {
+		out["group_name"] = b.GroupName
+	}
 	return out
 }
 

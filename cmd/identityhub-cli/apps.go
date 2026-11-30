@@ -225,9 +225,10 @@ func bindingsCmd(ctx context.Context, c *Client, out *output, args []string) err
 		for _, e := range objList(resp, "bindings") {
 			b := asObj(e)
 			rows = append(rows, []string{cell(b["id"]), cell(b["binding_type"]),
-				cell(b["user_id"]), cell(b["group_id"]), cell(b["policy_expr"]), cell(b["eval_mode"])})
+				firstCell(b["username"], b["user_id"]), firstCell(b["group_name"], b["group_id"]),
+				cell(b["policy_expr"]), cell(b["eval_mode"])})
 		}
-		out.table([]string{"ID", "TYPE", "USER_ID", "GROUP_ID", "POLICY", "EVAL"}, rows)
+		out.table([]string{"ID", "TYPE", "USER", "GROUP", "POLICY", "EVAL"}, rows)
 		return nil
 	case "create":
 		return bindingsCreate(ctx, c, out, args[1:])
@@ -270,8 +271,9 @@ func bindingsCreate(ctx context.Context, c *Client, out *output, args []string) 
 		return out.printJSON(resp)
 	}
 	b := obj(resp, "binding")
-	out.table([]string{"ID", "TYPE", "USER_ID", "GROUP_ID", "POLICY", "EVAL"},
-		[][]string{{cell(b["id"]), cell(b["binding_type"]), cell(b["user_id"]),
-			cell(b["group_id"]), cell(b["policy_expr"]), cell(b["eval_mode"])}})
+	out.table([]string{"ID", "TYPE", "USER", "GROUP", "POLICY", "EVAL"},
+		[][]string{{cell(b["id"]), cell(b["binding_type"]),
+			firstCell(b["username"], b["user_id"]), firstCell(b["group_name"], b["group_id"]),
+			cell(b["policy_expr"]), cell(b["eval_mode"])}})
 	return nil
 }

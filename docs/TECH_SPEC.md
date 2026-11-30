@@ -175,8 +175,9 @@ SPA routes (React): `/login`, `/mfa`, `/forgot-password`, `/reset-password`, `/`
 - `GET /api/apps/:slug/launch` — start SSO into an app (IdP-initiated); successful opens stamp the recents row.
 - `/api/account/mfa/*` — TOTP enroll/disable, regenerate recovery codes (re-auth with the old factor required to change factors).
 - `/api/admin/*` — user/group/app/provider CRUD, branding, audit; requires `ih_admin` membership + MFA.
-- `GET|POST /api/admin/user-attrs`, `DELETE /api/admin/user-attrs/:key` — attribute schema CRUD (def deletion cascades values).
+- `GET|POST /api/admin/user-attrs`, `PATCH|DELETE /api/admin/user-attrs/:key` — attribute schema CRUD (key/type/multi immutable; PATCH flips the self-service flags; def deletion cascades values).
 - `GET /api/admin/users/:id/attrs`, `PUT /api/admin/users/:id/attrs` — per-user values (scalar or array per key, null clears; unknown keys and type violations fail the write).
+- `GET /api/account/attrs`, `PUT /api/account/attrs` — self-service: visible defs + own values; only user-editable keys are writable (admin-only keys are 403). Hidden defs never appear here but still ride LDAP/OIDC/SAML.
 - `GET /api/branding` — active brand/theme settings (public, no secrets).
 
 ### 6.2 OIDC (via fosite)

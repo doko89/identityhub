@@ -452,7 +452,7 @@ curl -b "$JAR" "$IDP/api/admin/audit?method=oidc&result=success&limit=5"
 curl -b "$JAR" -o audit.csv \
   "$IDP/api/admin/audit/export?method=radius&result=success"
 head -3 audit.csv
-# id,at,actor_user_id,application_id,method,result,ip,detail
+# id,at,actor_user_id,actor_username,application_id,method,result,ip,detail
 ```
 
 Worked minimum: (1) one OIDC web app login (shows in audit with

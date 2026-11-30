@@ -58,6 +58,55 @@ describe("AdminAppsPage", () => {
     await waitFor(() => expect(getByText(/cccccccc-cccc/)).toBeDefined());
   });
 
+  it("shows binding target names instead of raw ids", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) => {
+        const u = String(url);
+        if (u.startsWith("/api/admin/apps?")) {
+          return Response.json({ apps: [wiki], total: 1 });
+        }
+        if (u === `/api/admin/apps/${wiki.id}/bindings`) {
+          return Response.json({
+            bindings: [
+              {
+                id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+                application_id: wiki.id,
+                binding_type: "user",
+                user_id: "11111111-1111-1111-1111-111111111111",
+                username: "bob",
+                user_display_name: "Bob B",
+                eval_mode: "any",
+                effect: "allow",
+              },
+              {
+                id: "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                application_id: wiki.id,
+                binding_type: "group",
+                group_id: "dddddddd-dddd-dddd-dddd-dddddddddddd",
+                group_name: "eng",
+                eval_mode: "any",
+                effect: "allow",
+              },
+            ],
+          });
+        }
+        throw new Error(`unexpected ${u}`);
+      }),
+    );
+    const { getByRole, getByText, queryByText } = render(
+      <MemoryRouter>
+        <AdminAppsPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(getByText("Wiki")).toBeDefined());
+    fireEvent.click(getByRole("button", { name: "Bindings" }));
+    await waitFor(() => expect(getByText(/bob/)).toBeDefined());
+    expect(getByText(/eng/)).toBeDefined();
+    expect(queryByText(/11111111-1111/)).toBeNull();
+    expect(queryByText(/dddddddd-dddd/)).toBeNull();
+  });
+
   it("creates an app with the form values", async () => {
     const created = { ...wiki, id: "dddddddd-dddd-dddd-dddd-dddddddddddd", slug: "crm", name: "CRM" };
     let posted: unknown = null;

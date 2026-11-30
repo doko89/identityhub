@@ -2,8 +2,10 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -378,9 +380,34 @@ func parseAuditFilter(q map[string][]string, limit, offset int) (domain.AuditFil
 	return f, ""
 }
 
+// resolveActorParam rewrites a non-UUID actor filter (an exact username
+// or email) to the matching user id, so admins can filter by the same
+// names the table shows. Unknown values are left untouched so the shared
+// parser still answers 400.
+func (h *Handlers) resolveActorParam(ctx context.Context, q url.Values) {
+	raw := q.Get("actor")
+	if raw == "" {
+		return
+	}
+	if _, err := uuid.Parse(raw); err == nil {
+		return
+	}
+	users, _, err := h.users.ListUsers(ctx, domain.UserFilter{Query: raw, Limit: 10})
+	if err != nil {
+		return
+	}
+	for _, u := range users {
+		if u.Username == raw || u.Email == raw {
+			q.Set("actor", u.ID.String())
+			return
+		}
+	}
+}
+
 // handleAdminListAudit pages audit entries, newest first.
 func (h *Handlers) handleAdminListAudit(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
+	h.resolveActorParam(req.Context(), q)
 	limit, offset := parsePage(q.Get)
 	f, bad := parseAuditFilter(q, limit, offset)
 	if bad != "" {
@@ -394,15 +421,22 @@ func (h *Handlers) handleAdminListAudit(w http.ResponseWriter, req *http.Request
 	}
 	out := make([]any, 0, len(entries))
 	for _, e := range entries {
-		var actor, app any
+		var actor, app, username, displayName any
 		if e.ActorUserID != nil {
 			actor = e.ActorUserID.String()
 		}
 		if e.ApplicationID != nil {
 			app = e.ApplicationID.String()
 		}
+		if e.ActorUsername != "" {
+			username = e.ActorUsername
+		}
+		if e.ActorDisplayName != "" {
+			displayName = e.ActorDisplayName
+		}
 		out = append(out, map[string]any{
 			"id": e.ID, "at": e.At.Format(time.RFC3339), "actor_user_id": actor,
+			"actor_username": username, "actor_display_name": displayName,
 			"application_id": app, "method": e.Method, "result": e.Result,
 			"ip": e.IP, "detail": e.Detail,
 		})
@@ -416,6 +450,7 @@ func (h *Handlers) handleAdminListAudit(w http.ResponseWriter, req *http.Request
 // clean 500 instead of a truncated file.
 func (h *Handlers) handleAdminExportAudit(w http.ResponseWriter, req *http.Request) {
 	q := req.URL.Query()
+	h.resolveActorParam(req.Context(), q)
 	f, bad := parseAuditFilter(q, 0, 0)
 	if bad != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": auditFilterError(bad)})

@@ -42,6 +42,7 @@ const (
 	ActionAPIKeyCreate       = "api_key_create"
 	ActionAPIKeyRevoke       = "api_key_revoke"
 	ActionAttrDefCreate      = "attr_def_create"
+	ActionAttrDefUpdate      = "attr_def_update"
 	ActionAttrDefDelete      = "attr_def_delete"
 	ActionUserAttrsUpdate    = "user_attrs_update"
 )
@@ -149,7 +150,7 @@ func (s *Service) ExportCSV(ctx context.Context, f domain.AuditFilter, w io.Writ
 		return 0, err
 	}
 	cw := csv.NewWriter(w)
-	if err := cw.Write([]string{"id", "at", "actor_user_id", "application_id", "method", "result", "ip", "detail"}); err != nil {
+	if err := cw.Write([]string{"id", "at", "actor_user_id", "actor_username", "application_id", "method", "result", "ip", "detail"}); err != nil {
 		return 0, err
 	}
 	for _, e := range entries {
@@ -170,7 +171,7 @@ func (s *Service) ExportCSV(ctx context.Context, f domain.AuditFilter, w io.Writ
 		}
 		rec := []string{
 			strconv.FormatInt(e.ID, 10), e.At.UTC().Format(time.RFC3339),
-			actor, app, e.Method, e.Result, e.IP, string(raw),
+			actor, e.ActorUsername, app, e.Method, e.Result, e.IP, string(raw),
 		}
 		if err := cw.Write(rec); err != nil {
 			return 0, err

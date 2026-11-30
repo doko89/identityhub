@@ -28,6 +28,9 @@ func TestUserAttrDefValidate(t *testing.T) {
 		{"reserved saml", UserAttrDef{Key: "groups", Type: UserAttrString}, false},
 		{"bad type", UserAttrDef{Key: "dept", Type: "date"}, false},
 		{"empty type", UserAttrDef{Key: "dept"}, false},
+		{"visible", UserAttrDef{Key: "dept", Type: UserAttrString, UserVisible: true}, true},
+		{"editable visible", UserAttrDef{Key: "phone", Type: UserAttrString, UserEditable: true, UserVisible: true}, true},
+		{"editable hidden", UserAttrDef{Key: "secret", Type: UserAttrString, UserEditable: true}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

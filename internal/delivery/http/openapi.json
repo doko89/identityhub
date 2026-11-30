@@ -457,7 +457,9 @@
                 "properties": {
                   "key": { "type": "string", "description": "1-64 chars, lowercase letter start, a-z 0-9 - _" },
                   "type": { "type": "string", "enum": ["string", "number", "boolean"] },
-                  "multi": { "type": "boolean" }
+                  "multi": { "type": "boolean" },
+                  "user_editable": { "type": "boolean", "description": "default false (admin-only edits)" },
+                  "user_visible": { "type": "boolean", "description": "default true; editable keys must stay visible" }
                 }
               }
             }
@@ -482,6 +484,42 @@
       }
     },
     "/api/admin/user-attrs/{key}": {
+      "patch": {
+        "tags": ["attrs"],
+        "summary": "Replace the self-service flags of a definition (key, type and multi are immutable; omitted flags keep their value)",
+        "parameters": [{ "name": "key", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_editable": { "type": "boolean" },
+                  "user_visible": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "def": { "$ref": "#/components/schemas/AttrDef" } }
+                }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/BadRequest" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      },
       "delete": {
         "tags": ["attrs"],
         "summary": "Drop a definition (values cascade across users)",
@@ -1251,7 +1289,9 @@
         "properties": {
           "key": { "type": "string" },
           "type": { "type": "string", "enum": ["string", "number", "boolean"] },
-          "multi": { "type": "boolean" }
+          "multi": { "type": "boolean" },
+          "user_editable": { "type": "boolean", "description": "user may set their own value via self-service" },
+          "user_visible": { "type": "boolean", "description": "user may see the value on their account page" }
         }
       },
       "App": {

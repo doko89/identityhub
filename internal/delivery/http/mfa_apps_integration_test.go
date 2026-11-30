@@ -657,11 +657,21 @@ func TestDashboardBindingsE2E(t *testing.T) {
 	if code, body := doJSON(t, a, http.MethodGet, fx.srv.URL+"/api/apps/"+openSlug+"/launch", nil); code != 403 || body["mfa_required"] != true {
 		t.Fatalf("launch mfa-gated = %d (%v), want 403 + mfa_required", code, body)
 	}
-	// Binding list + delete round trip.
+	// Binding list + delete round trip. The list carries target names so
+	// the admin console can show them instead of raw UUIDs.
 	if code, body := doJSON(t, r, http.MethodGet, fx.srv.URL+"/api/admin/apps/"+locked["id"].(string)+"/bindings", nil); code != 200 {
 		t.Fatalf("list bindings = %d", code)
-	} else if len(body["bindings"].([]any)) != 1 {
+	} else if list := body["bindings"].([]any); len(list) != 1 {
 		t.Fatalf("bindings = %v, want 1", body)
+	} else if b := list[0].(map[string]any); b["username"] != root.Username || b["user_id"] != root.ID.String() {
+		t.Fatalf("user binding names = %v, want %q", b, root.Username)
+	}
+	if code, body := doJSON(t, r, http.MethodGet, fx.srv.URL+"/api/admin/apps/"+teamApp["id"].(string)+"/bindings", nil); code != 200 {
+		t.Fatalf("list team bindings = %d", code)
+	} else if list := body["bindings"].([]any); len(list) != 1 {
+		t.Fatalf("team bindings = %v, want 1", body)
+	} else if b := list[0].(map[string]any); b["group_name"] != eng.Name || b["group_id"] != eng.ID.String() {
+		t.Fatalf("group binding names = %v, want %q", b, eng.Name)
 	}
 }
 

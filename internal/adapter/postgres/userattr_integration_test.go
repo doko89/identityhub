@@ -20,7 +20,7 @@ func TestUserAttrDefCRUD(t *testing.T) {
 	tag := uuid.NewString()[:8]
 	key := "idept-" + tag
 
-	d, err := repo.CreateDef(ctx, domain.UserAttrDef{Key: key, Type: domain.UserAttrString})
+	d, err := repo.CreateDef(ctx, domain.UserAttrDef{Key: key, Type: domain.UserAttrString, UserVisible: true})
 	if err != nil {
 		t.Fatalf("CreateDef: %v", err)
 	}
@@ -29,6 +29,19 @@ func TestUserAttrDefCRUD(t *testing.T) {
 	})
 	if d.ID == uuid.Nil || d.Key != key || d.Type != domain.UserAttrString || d.Multi {
 		t.Fatalf("created def = %+v", d)
+	}
+	if d.UserEditable || !d.UserVisible {
+		t.Fatalf("created flags = editable:%v visible:%v, want false/true", d.UserEditable, d.UserVisible)
+	}
+	updated, err := repo.UpdateDef(ctx, key, true, true)
+	if err != nil {
+		t.Fatalf("UpdateDef: %v", err)
+	}
+	if !updated.UserEditable || !updated.UserVisible || updated.ID != d.ID {
+		t.Fatalf("updated def = %+v", updated)
+	}
+	if _, err := repo.UpdateDef(ctx, "nosuch-"+tag, false, true); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("unknown UpdateDef err = %v, want ErrNotFound", err)
 	}
 	if _, err := repo.CreateDef(ctx, domain.UserAttrDef{Key: key, Type: domain.UserAttrString}); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("duplicate CreateDef err = %v, want ErrConflict", err)
@@ -100,11 +113,12 @@ func TestUserAttrValues(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("ValuesOfUser = %v, want %v", got, want)
 	}
-	// Replace one def, clear the other; batch read agrees.
+	// Replace one def, clear the other; batch read agrees. The 'user'
+	// source (self-service writes) passes the CHECK like admin/ldap.
 	if err := repo.SetValues(ctx, u.ID, map[uuid.UUID][]string{
 		dept.ID: {"ops"},
 		tags.ID: {},
-	}, domain.UserAttrAdmin); err != nil {
+	}, domain.UserAttrUser); err != nil {
 		t.Fatalf("SetValues replace: %v", err)
 	}
 	batch, err := repo.ValuesForUsers(ctx, []uuid.UUID{u.ID, uuid.New()})
@@ -135,7 +149,7 @@ func TestUserAttrValues(t *testing.T) {
 		u.ID, tags.ID).Scan(&source); err != nil || source != "ldap" {
 		t.Fatalf("tags source = %q, %v, want ldap", source, err)
 	}
-	// Empty snapshot clears ldap-sourced keys, keeps admin ones.
+	// Empty snapshot clears ldap-sourced keys, keeps locally-written ones.
 	if err := repo.ApplyUpstreamValues(ctx, u.ID, map[uuid.UUID][]string{}); err != nil {
 		t.Fatalf("ApplyUpstreamValues empty: %v", err)
 	}

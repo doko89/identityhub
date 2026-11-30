@@ -25,21 +25,32 @@ const (
 )
 
 // UserAttrSource records the last writer of a value. Mapped keys are
-// upstream-managed: each directory sync replaces them wholesale, so an
-// admin edit to a mapped key is overwritten by the next sync.
+// upstream-managed: each directory sync replaces them wholesale, so a
+// local edit to a mapped key is overwritten by the next sync.
 type UserAttrSource string
 
 const (
 	UserAttrAdmin UserAttrSource = "admin"
 	UserAttrLDAP  UserAttrSource = "ldap"
+	UserAttrUser  UserAttrSource = "user"
 )
 
 // UserAttrDef is one row of user_attr_defs: one admin-defined attribute.
+//
+// UserEditable lets the user set their own value through self-service
+// (default false: admin-only); UserVisible lets them see it on their
+// account page (default true for new keys). Neither flag affects
+// protocol serving: LDAP, OIDC and SAML always carry every value, so
+// admin-maintained machine data stays available downstream even when it
+// is hidden from the user. Pre-existing keys migrate to invisible so
+// users see nothing new until the admin opts in.
 type UserAttrDef struct {
-	ID    uuid.UUID
-	Key   string
-	Type  UserAttrType
-	Multi bool
+	ID           uuid.UUID
+	Key          string
+	Type         UserAttrType
+	Multi        bool
+	UserEditable bool
+	UserVisible  bool
 }
 
 var attrKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9-_]*$`)
@@ -60,13 +71,17 @@ var reservedAttrKeys = map[string]bool{
 func ReservedAttrKey(key string) bool { return reservedAttrKeys[strings.ToLower(key)] }
 
 // Validate checks def invariants: a lowercase LDAP-safe key outside the
-// reserved names and a known type.
+// reserved names, a known type, and editable-implies-visible (editing a
+// value the user cannot see is never useful).
 func (d UserAttrDef) Validate() error {
 	if len(d.Key) == 0 || len(d.Key) > 64 || !attrKeyPattern.MatchString(d.Key) {
 		return wrapValidation("attribute key must be 1-64 chars: a-z, 0-9, '-' or '_', starting with a letter")
 	}
 	if ReservedAttrKey(d.Key) {
 		return wrapValidation(fmt.Sprintf("attribute key %q is reserved", d.Key))
+	}
+	if d.UserEditable && !d.UserVisible {
+		return wrapValidation(fmt.Sprintf("attribute %q: user-editable attributes must be visible to the user", d.Key))
 	}
 	switch d.Type {
 	case UserAttrString, UserAttrNumber, UserAttrBoolean:
@@ -257,6 +272,9 @@ func UpstreamAttrValues(defs []UserAttrDef, snap map[string][]string) map[uuid.U
 type UserAttrStore interface {
 	// CreateDef persists a def; duplicate keys map to ErrConflict.
 	CreateDef(ctx context.Context, d UserAttrDef) (UserAttrDef, error)
+	// UpdateDef replaces the self-service flags of one def; key, type
+	// and multi are immutable. Unknown keys map to ErrNotFound.
+	UpdateDef(ctx context.Context, key string, editable, visible bool) (UserAttrDef, error)
 	// ListDefs returns every def ordered by key.
 	ListDefs(ctx context.Context) ([]UserAttrDef, error)
 	// DeleteDef drops a def; its values cascade. Unknown keys map to

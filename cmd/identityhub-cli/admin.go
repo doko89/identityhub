@@ -43,7 +43,7 @@ func auditCmd(ctx context.Context, c *Client, out *output, args []string) error 
 func auditFilterFlags(fs *flag.FlagSet) func() map[string]string {
 	method := fs.String("method", "", "password|totp|ldap|radius|oidc|saml|apikey|...")
 	result := fs.String("result", "", "success|failure")
-	actor := fs.String("actor", "", "actor user id")
+	actor := fs.String("actor", "", "actor username, email, or user id")
 	app := fs.String("app", "", "application id")
 	since := fs.String("since", "", "RFC3339 start")
 	until := fs.String("until", "", "RFC3339 end")
@@ -79,7 +79,7 @@ func auditList(ctx context.Context, c *Client, out *output, args []string) error
 	var rows [][]string
 	for _, e := range objList(resp, "entries") {
 		a := asObj(e)
-		rows = append(rows, []string{cell(a["id"]), cell(a["at"]), cell(a["actor_user_id"]),
+		rows = append(rows, []string{cell(a["id"]), cell(a["at"]), firstCell(a["actor_username"], a["actor_user_id"]),
 			cell(a["method"]), cell(a["result"]), cell(a["ip"]), cell(a["detail"])})
 	}
 	out.table([]string{"ID", "AT", "ACTOR", "METHOD", "RESULT", "IP", "DETAIL"}, rows)

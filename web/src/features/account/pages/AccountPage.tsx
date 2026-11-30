@@ -97,6 +97,9 @@ export function AccountPage() {
                 <Link to="/account/api-keys" className="text-primary hover:underline">
                   API keys
                 </Link>
+                <Link to="/account/attributes" className="text-primary hover:underline">
+                  My attributes
+                </Link>
               </nav>
             </div>
           )}

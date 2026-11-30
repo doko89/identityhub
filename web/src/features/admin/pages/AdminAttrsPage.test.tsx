@@ -52,6 +52,90 @@ describe("AdminAttrsPage", () => {
     expect(saved).toEqual({ dept: "eng" });
   });
 
+  it("creates a def with the chosen self-service flags", async () => {
+    let posted: unknown = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        if (init?.method === "POST") {
+          posted = JSON.parse(String(init.body));
+          return Response.json(
+            {
+              def: {
+                key: "phone",
+                type: "string",
+                multi: false,
+                user_editable: true,
+                user_visible: true,
+              },
+            },
+            { status: 201 },
+          );
+        }
+        return Response.json({ defs: [] });
+      }),
+    );
+    const { getByText, getByRole, getByLabelText } = render(
+      <MemoryRouter>
+        <AdminAttrsPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(getByText("No custom attributes yet.", { exact: false })).toBeDefined(),
+    );
+    fireEvent.click(getByRole("button", { name: "Add attribute" }));
+    fireEvent.change(getByLabelText("Key"), { target: { value: "phone" } });
+    fireEvent.click(getByLabelText("Editable by the user"));
+    fireEvent.click(getByRole("button", { name: "Create attribute" }));
+    await waitFor(() =>
+      expect(posted).toEqual({
+        key: "phone",
+        type: "string",
+        multi: false,
+        user_editable: true,
+        user_visible: true,
+      }),
+    );
+  });
+
+  it("edits the self-service flags of one def", async () => {
+    let patched: unknown = null;
+    const def = {
+      key: "dept",
+      type: "string",
+      multi: false,
+      user_editable: true,
+      user_visible: true,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        if (init?.method === "PATCH") {
+          patched = JSON.parse(String(init.body));
+          return Response.json({
+            def: { ...def, user_editable: false, user_visible: false },
+          });
+        }
+        return Response.json({ defs: [def] });
+      }),
+    );
+    const { getByText, getByRole, getByLabelText, queryByRole } = render(
+      <MemoryRouter>
+        <AdminAttrsPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(getByText("dept")).toBeDefined());
+    fireEvent.click(getByRole("button", { name: "Edit" }));
+    await waitFor(() => expect(getByRole("dialog", { name: "Edit dept" })).toBeDefined());
+    // Hiding also drops editable: editable-implies-visible.
+    fireEvent.click(getByLabelText("Visible to the user"));
+    fireEvent.click(getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(patched).toEqual({ user_editable: false, user_visible: false }),
+    );
+    await waitFor(() => expect(queryByRole("dialog", { name: "Edit dept" })).toBeNull());
+  });
+
   it("surfaces the backend refusal for reserved keys", async () => {
     vi.stubGlobal(
       "fetch",

@@ -12,6 +12,8 @@ const entry = {
   id: 7,
   at: "2026-11-17T10:00:00Z",
   actor_user_id: "11111111-1111-1111-1111-111111111111",
+  actor_username: "bob",
+  actor_display_name: "Bob B",
   application_id: null,
   method: "password",
   result: "failure",
@@ -34,7 +36,8 @@ describe("AdminAuditPage", () => {
         <AdminAuditPage />
       </MemoryRouter>,
     );
-    await waitFor(() => expect(getByText("10.0.0.1")).toBeDefined());
+    await waitFor(() => expect(getByText("bob")).toBeDefined());
+    expect(getByText("10.0.0.1")).toBeDefined();
     fireEvent.click(getByRole("combobox", { name: "Filter by method" }));
     fireEvent.click(await screen.findByRole("option", { name: "password" }));
     fireEvent.click(getByRole("button", { name: "Filter" }));
@@ -83,6 +86,23 @@ describe("AdminAuditPage", () => {
     } finally {
       clickSpy.mockRestore();
     }
+  });
+
+  it("falls back to the raw id when the actor name is missing", async () => {
+    const bare = { ...entry, actor_username: null, actor_display_name: null };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ entries: [bare], total: 1 })),
+    );
+    const { getByText, queryByText } = render(
+      <MemoryRouter>
+        <AdminAuditPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(getByText("11111111-1111-1111-1111-111111111111")).toBeDefined(),
+    );
+    expect(queryByText("bob")).toBeNull();
   });
 });
 

@@ -499,6 +499,17 @@ func (f *fakeAttrs) ListDefs(_ context.Context) ([]domain.UserAttrDef, error) {
 	return out, nil
 }
 
+func (f *fakeAttrs) UpdateDef(_ context.Context, key string, editable, visible bool) (domain.UserAttrDef, error) {
+	d, ok := f.defs[key]
+	if !ok {
+		return domain.UserAttrDef{}, domain.ErrNotFound
+	}
+	d.UserEditable, d.UserVisible = editable, visible
+	f.defs[key] = d
+	f.byID[d.ID] = d
+	return d, nil
+}
+
 func (f *fakeAttrs) DeleteDef(_ context.Context, key string) error {
 	d, ok := f.defs[key]
 	if !ok {

@@ -191,10 +191,10 @@ func TestAuditExportCSV(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, rec := range recs[1:] {
-		if rec[2] != bob.ID.String() || rec[4] != domain.MethodPassword {
+		if rec[2] != bob.ID.String() || rec[3] != bob.Username || rec[5] != domain.MethodPassword {
 			t.Fatalf("row leaks other actors: %v", rec)
 		}
-		seen[rec[5]] = true
+		seen[rec[6]] = true
 	}
 	if !seen[domain.ResultSuccess] || !seen[domain.ResultFailure] {
 		t.Fatalf("export misses success/failure rows: %v", recs)
@@ -212,8 +212,31 @@ func TestAuditExportCSV(t *testing.T) {
 	defer fresp.Body.Close()
 	fraw, _ := io.ReadAll(io.LimitReader(fresp.Body, 1<<20))
 	frecs, err := csv.NewReader(strings.NewReader(string(fraw))).ReadAll()
-	if err != nil || len(frecs) != 2 || frecs[1][5] != domain.ResultFailure {
+	if err != nil || len(frecs) != 2 || frecs[1][6] != domain.ResultFailure {
 		t.Fatalf("filtered export = %v (err %v), want header + 1 failure", frecs, err)
+	}
+
+	// The actor filter also accepts the username the table shows.
+	byName, err := http.NewRequest(http.MethodGet, fx.srv.URL+"/api/admin/audit/export?actor="+url.QueryEscape(bob.Username), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nresp, err := r.Do(byName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer nresp.Body.Close()
+	nraw, _ := io.ReadAll(io.LimitReader(nresp.Body, 1<<20))
+	nrecs, err := csv.NewReader(strings.NewReader(string(nraw))).ReadAll()
+	if err != nil || len(nrecs) != 3 {
+		t.Fatalf("username-filtered export = %v (err %v), want header + 2 rows", nrecs, err)
+	}
+	if code, body := doJSON(t, r, http.MethodGet, fx.srv.URL+"/api/admin/audit?actor="+url.QueryEscape(bob.Username)+"&limit=5", nil); code != 200 {
+		t.Fatalf("audit list by username = %d", code)
+	} else if entries := body["entries"].([]any); len(entries) == 0 {
+		t.Fatalf("audit list by username is empty: %v", body)
+	} else if first := entries[0].(map[string]any); first["actor_username"] != bob.Username {
+		t.Fatalf("audit list actor_username = %v, want %q", first["actor_username"], bob.Username)
 	}
 
 	// Malformed filters are 400 with the shared vocabulary.

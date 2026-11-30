@@ -36,6 +36,11 @@ type AuditEntry struct {
 	Result        string
 	IP            string
 	Detail        map[string]any
+	// ActorUsername/ActorDisplayName are read-model enrichments (JOINed
+	// on List) so admin surfaces can show names instead of raw UUIDs.
+	// Both are empty when the entry has no actor.
+	ActorUsername    string
+	ActorDisplayName string
 }
 
 // AuditFilter narrows List calls for the admin console + CSV export.

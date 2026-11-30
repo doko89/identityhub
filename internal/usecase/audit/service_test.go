@@ -145,6 +145,7 @@ func TestExportCSVShapeAndQuoting(t *testing.T) {
 	store := &pagedStore{entries: []domain.AuditEntry{
 		{
 			ID: 7, At: at, ActorUserID: &actor, ApplicationID: &app,
+			ActorUsername: "bob", ActorDisplayName: "Bob B",
 			Method: domain.MethodPassword, Result: domain.ResultSuccess,
 			IP:     "10.0.0.1",
 			Detail: map[string]any{"action": "login", "note": "comma, quote\" and\nnewline"},
@@ -171,26 +172,26 @@ func TestExportCSVShapeAndQuoting(t *testing.T) {
 	if len(recs) != 3 {
 		t.Fatalf("records = %d, want header + 2 rows", len(recs))
 	}
-	wantHeader := []string{"id", "at", "actor_user_id", "application_id", "method", "result", "ip", "detail"}
+	wantHeader := []string{"id", "at", "actor_user_id", "actor_username", "application_id", "method", "result", "ip", "detail"}
 	for i, h := range wantHeader {
 		if recs[0][i] != h {
 			t.Fatalf("header[%d] = %q, want %q", i, recs[0][i], h)
 		}
 	}
 	if recs[1][0] != "7" || recs[1][1] != "2026-11-17T12:30:00Z" ||
-		recs[1][2] != actor.String() || recs[1][3] != app.String() ||
-		recs[1][4] != domain.MethodPassword || recs[1][5] != domain.ResultSuccess ||
-		recs[1][6] != "10.0.0.1" {
+		recs[1][2] != actor.String() || recs[1][3] != "bob" || recs[1][4] != app.String() ||
+		recs[1][5] != domain.MethodPassword || recs[1][6] != domain.ResultSuccess ||
+		recs[1][7] != "10.0.0.1" {
 		t.Fatalf("row 1 = %v", recs[1])
 	}
 	var detail map[string]any
-	if err := json.Unmarshal([]byte(recs[1][7]), &detail); err != nil {
+	if err := json.Unmarshal([]byte(recs[1][8]), &detail); err != nil {
 		t.Fatalf("detail is not JSON: %v", err)
 	}
 	if detail["note"] != "comma, quote\" and\nnewline" {
-		t.Fatalf("Detail note = %v", detail["note"])
+		t.Fatalf("detail note = %v", detail["note"])
 	}
-	if recs[2][2] != "" || recs[2][3] != "" || recs[2][7] != "{}" {
+	if recs[2][2] != "" || recs[2][3] != "" || recs[2][4] != "" || recs[2][8] != "{}" {
 		t.Fatalf("empty row 2 = %v, want blank ids and {} detail", recs[2])
 	}
 }
@@ -273,7 +274,7 @@ func TestExportCSVEmpty(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("rows = %d, want 0", n)
 	}
-	if !strings.HasPrefix(buf.String(), "id,at,actor_user_id,application_id,method,result,ip,detail") {
+	if !strings.HasPrefix(buf.String(), "id,at,actor_user_id,actor_username,application_id,method,result,ip,detail") {
 		t.Fatalf("missing header-only output: %q", buf.String())
 	}
 }
