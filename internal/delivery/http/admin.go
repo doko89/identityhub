@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -338,7 +340,7 @@ func auditFilterError(param string) string {
 }
 
 // parseAuditFilter reads the shared list/export filters (actor, app,
-// method, result, since/until). It returns the offending parameter name
+// method, result, since/until). method and result take comma lists. It returns the offending parameter name
 // when a value is malformed, or "" on success.
 func parseAuditFilter(q map[string][]string, limit, offset int) (domain.AuditFilter, string) {
 	get := func(k string) string {
@@ -347,7 +349,7 @@ func parseAuditFilter(q map[string][]string, limit, offset int) (domain.AuditFil
 		}
 		return ""
 	}
-	f := domain.AuditFilter{Method: get("method"), Result: get("result"), Limit: limit, Offset: offset}
+	f := domain.AuditFilter{Methods: splitList(get("method")), Results: splitList(get("result")), Limit: limit, Offset: offset}
 	if v := get("actor"); v != "" {
 		id, err := uuid.Parse(v)
 		if err != nil {
@@ -378,6 +380,18 @@ func parseAuditFilter(q map[string][]string, limit, offset int) (domain.AuditFil
 		f.Until = &t
 	}
 	return f, ""
+}
+
+// splitList parses a comma-separated filter value, dropping blanks and
+// duplicates; nil means "any".
+func splitList(v string) []string {
+	var out []string
+	for _, part := range strings.Split(v, ",") {
+		if p := strings.TrimSpace(part); p != "" && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // resolveActorParam rewrites a non-UUID actor filter (an exact username

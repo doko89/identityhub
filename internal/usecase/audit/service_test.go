@@ -109,7 +109,7 @@ func TestNilClockDefaults(t *testing.T) {
 func TestList(t *testing.T) {
 	store := &fakeStore{entries: []domain.AuditEntry{{Method: domain.MethodPassword, Result: domain.ResultSuccess}}}
 	svc := New(store, fixedClock{now: time.Now()})
-	got, total, err := svc.List(context.Background(), domain.AuditFilter{Method: domain.MethodPassword})
+	got, total, err := svc.List(context.Background(), domain.AuditFilter{Methods: []string{domain.MethodPassword}})
 	if err != nil || total != 1 || len(got) != 1 {
 		t.Fatalf("List = %v, %d, %v", got, total, err)
 	}
