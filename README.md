@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="IdentityHub: self-hosted identity provider with OIDC, SAML, LDAP, RADIUS and MFA" width="100%">
+</p>
+
 # IdentityHub
 
 Single-tenant Identity Provider: one place for users, groups, and apps —
