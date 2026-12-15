@@ -1,15 +1,15 @@
+import { ChevronDownIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage } from "@/shared/api/client";
 import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
-import { Input } from "@/shared/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu";
+import { Input } from "@/shared/ui/input";
 import { Skeleton } from "@/shared/ui/skeleton";
 import {
   Table,
@@ -22,6 +22,9 @@ import {
 import { ADMIN_PAGE_SIZE, exportAuditURL, listAudit, type AuditEntry, type AuditListParams } from "../api";
 import { Notice, Pager, toNotice, type AdminNotice } from "../components/adminUi";
 
+const METHODS = ["password", "totp", "webauthn", "ldap", "radius", "oidc", "saml"];
+const RESULTS = ["success", "failure"];
+
 // Admin audit log (PRD §6.9): read-only table with method/result/date
 // filters plus a CSV export carrying the same filters.
 export function AdminAuditPage() {
@@ -29,8 +32,8 @@ export function AdminAuditPage() {
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [filters, setFilters] = useState<AuditListParams>({});
-  const [method, setMethod] = useState("");
-  const [result, setResult] = useState("");
+  const [method, setMethod] = useState<string[]>([]);
+  const [result, setResult] = useState<string[]>([]);
   const [notice, setNotice] = useState<AdminNotice | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -105,29 +108,8 @@ export function AdminAuditPage() {
       </p>
 
       <form onSubmit={apply} className="mb-3 flex flex-wrap gap-2">
-        <Select value={method === "" ? "any" : method} onValueChange={(v) => setMethod(v === "any" ? "" : v)}>
-          <SelectTrigger aria-label="Filter by method" className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="any">Any method</SelectItem>
-            {["password", "totp", "webauthn", "ldap", "radius", "oidc", "saml"].map((m) => (
-              <SelectItem key={m} value={m}>
-                {m}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={result === "" ? "any" : result} onValueChange={(v) => setResult(v === "any" ? "" : v)}>
-          <SelectTrigger aria-label="Filter by result" className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="any">Any result</SelectItem>
-            <SelectItem value="success">success</SelectItem>
-            <SelectItem value="failure">failure</SelectItem>
-          </SelectContent>
-        </Select>
+        <MultiFilter label="method" options={METHODS} value={method} onChange={setMethod} />
+        <MultiFilter label="result" options={RESULTS} value={result} onChange={setResult} />
         <Input name="actor" placeholder="Actor username or ID" aria-label="Filter by actor" className="w-48" />
         <Input name="app" placeholder="Application ID" aria-label="Filter by app" className="w-44" />
         <Input name="since" type="datetime-local" aria-label="Filter from" className="w-48" />
@@ -191,6 +173,53 @@ export function AdminAuditPage() {
       )}
     </div>
   );
+}
+
+// MultiFilter is a checkbox dropdown; an empty selection means "any".
+// The menu stays open while toggling so several values can be picked,
+// and the selection keeps the options' order.
+function MultiFilter(props: {
+  label: string;
+  options: string[];
+  value: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const { label, options, value, onChange } = props;
+  const toggle = (o: string, on: boolean) =>
+    onChange(options.filter((x) => (x === o ? on : value.includes(x))));
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          aria-label={`Filter by ${label}`}
+          className="w-40 justify-between font-normal"
+        >
+          <span className="truncate">{multiLabel(label, value)}</span>
+          <ChevronDownIcon className="opacity-50" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        {options.map((o) => (
+          <DropdownMenuCheckboxItem
+            key={o}
+            checked={value.includes(o)}
+            onSelect={(e) => e.preventDefault()}
+            onCheckedChange={(on) => toggle(o, on)}
+          >
+            {o}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function multiLabel(label: string, value: string[]): string {
+  if (value.length === 0) return `Any ${label}`;
+  if (value.length <= 2) return value.join(", ");
+  return `${value.length} ${label}s`;
 }
 
 function formatTime(at: string): string {

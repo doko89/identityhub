@@ -263,7 +263,7 @@ func TestRADIUSAcceptAndAudit(t *testing.T) {
 		t.Fatalf("code = %v, want Access-Accept", code)
 	}
 	entries, _, err := fx.audits.List(context.Background(), domain.AuditFilter{
-		ActorUserID: &alice.ID, Method: domain.MethodRADIUS, Result: domain.ResultSuccess, Limit: 5,
+		ActorUserID: &alice.ID, Methods: []string{domain.MethodRADIUS}, Results: []string{domain.ResultSuccess}, Limit: 5,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -316,7 +316,7 @@ func TestRADIUSRejects(t *testing.T) {
 		t.Fatalf("admin code = %v, want Access-Accept", code)
 	}
 	entries, _, err := fx.audits.List(context.Background(), domain.AuditFilter{
-		ActorUserID: &root.ID, Method: domain.MethodRADIUS, Result: domain.ResultSuccess, Limit: 5,
+		ActorUserID: &root.ID, Methods: []string{domain.MethodRADIUS}, Results: []string{domain.ResultSuccess}, Limit: 5,
 	})
 	if err != nil {
 		t.Fatal(err)

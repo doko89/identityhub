@@ -400,7 +400,7 @@ func TestLDAPBindAndSearch(t *testing.T) {
 	}
 	// The bind was audited as a successful ldap login.
 	entries, _, err := fx.audits.List(context.Background(), domain.AuditFilter{
-		ActorUserID: &alice.ID, Method: domain.MethodLDAP, Result: domain.ResultSuccess, Limit: 5,
+		ActorUserID: &alice.ID, Methods: []string{domain.MethodLDAP}, Results: []string{domain.ResultSuccess}, Limit: 5,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -670,7 +670,7 @@ func TestLDAPBindFailures(t *testing.T) {
 	}
 	// Every credential check above was audited exactly once.
 	entries, _, err := fx.audits.List(context.Background(), domain.AuditFilter{
-		ActorUserID: &root.ID, Method: domain.MethodLDAP, Result: domain.ResultSuccess, Limit: 5,
+		ActorUserID: &root.ID, Methods: []string{domain.MethodLDAP}, Results: []string{domain.ResultSuccess}, Limit: 5,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -771,7 +771,7 @@ func TestLDAPWhitelistRejects(t *testing.T) {
 	}
 	// Nothing was verified, so nothing was audited.
 	entries, _, err := fx.audits.List(context.Background(), domain.AuditFilter{
-		ActorUserID: &alice.ID, Method: domain.MethodLDAP, Limit: 5,
+		ActorUserID: &alice.ID, Methods: []string{domain.MethodLDAP}, Limit: 5,
 	})
 	if err != nil {
 		t.Fatal(err)

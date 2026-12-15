@@ -61,7 +61,7 @@ func TestAuditAppendAndList(t *testing.T) {
 		t.Errorf("detail = %v", got.Detail)
 	}
 	// Method filter narrows; newest-first order holds.
-	only, _, err := audits.List(ctx, domain.AuditFilter{Method: domain.MethodLDAP, Result: domain.ResultFailure, Limit: 10})
+	only, _, err := audits.List(ctx, domain.AuditFilter{Methods: []string{domain.MethodLDAP}, Results: []string{domain.ResultFailure}, Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +69,21 @@ func TestAuditAppendAndList(t *testing.T) {
 		if e.Method != domain.MethodLDAP || e.Result != domain.ResultFailure {
 			t.Fatalf("filtered entry = %+v", e)
 		}
+	}
+	// A method list matches any listed value, and the count agrees.
+	both, bothTotal, err := audits.List(ctx, domain.AuditFilter{Methods: []string{domain.MethodLDAP, domain.MethodPassword}, Limit: 200})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, e := range both {
+		if e.Method != domain.MethodLDAP && e.Method != domain.MethodPassword {
+			t.Fatalf("multi-filtered entry = %+v", e)
+		}
+		seen[e.Method] = true
+	}
+	if !seen[domain.MethodLDAP] || !seen[domain.MethodPassword] || bothTotal < 2 {
+		t.Errorf("multi filter saw %v, total %d; want both methods", seen, bothTotal)
 	}
 }
 

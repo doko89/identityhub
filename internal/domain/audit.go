@@ -47,12 +47,13 @@ type AuditEntry struct {
 type AuditFilter struct {
 	ActorUserID   *uuid.UUID
 	ApplicationID *uuid.UUID
-	Method        string
-	Result        string
-	Since         *time.Time
-	Until         *time.Time
-	Limit         int
-	Offset        int
+	// Methods/Results match any listed value; empty means any.
+	Methods []string
+	Results []string
+	Since   *time.Time
+	Until   *time.Time
+	Limit   int
+	Offset  int
 }
 
 // AuditStore is the port for audit writes and reads.

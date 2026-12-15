@@ -566,8 +566,8 @@ export function updateBranding(patch: BrandingPatch): Promise<{ branding: Brandi
 export interface AuditListParams {
   actor?: string;
   app?: string;
-  method?: string;
-  result?: string;
+  method?: string[];
+  result?: string[];
   since?: string;
   until?: string;
   limit?: number;
@@ -578,8 +578,8 @@ function auditQuery(p: AuditListParams): string {
   const q = new URLSearchParams();
   if (p.actor !== undefined && p.actor !== "") q.set("actor", p.actor);
   if (p.app !== undefined && p.app !== "") q.set("app", p.app);
-  if (p.method !== undefined && p.method !== "") q.set("method", p.method);
-  if (p.result !== undefined && p.result !== "") q.set("result", p.result);
+  if (p.method !== undefined && p.method.length > 0) q.set("method", p.method.join(","));
+  if (p.result !== undefined && p.result.length > 0) q.set("result", p.result.join(","));
   if (p.since !== undefined && p.since !== "") q.set("since", p.since);
   if (p.until !== undefined && p.until !== "") q.set("until", p.until);
   q.set("limit", String(p.limit ?? ADMIN_PAGE_SIZE));

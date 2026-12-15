@@ -41,8 +41,8 @@ func auditCmd(ctx context.Context, c *Client, out *output, args []string) error 
 }
 
 func auditFilterFlags(fs *flag.FlagSet) func() map[string]string {
-	method := fs.String("method", "", "password|totp|ldap|radius|oidc|saml|apikey|...")
-	result := fs.String("result", "", "success|failure")
+	method := fs.String("method", "", "comma list of password|totp|ldap|radius|oidc|saml|apikey|...")
+	result := fs.String("result", "", "comma list of success|failure")
 	actor := fs.String("actor", "", "actor username, email, or user id")
 	app := fs.String("app", "", "application id")
 	since := fs.String("since", "", "RFC3339 start")

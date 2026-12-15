@@ -3,6 +3,15 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdminAuditPage, exportFileName } from "./AdminAuditPage";
 
+// Radix opens its menu on pointerdown, not click.
+function openMenu(trigger: HTMLElement) {
+  fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
+}
+
+function closeMenu() {
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -38,11 +47,45 @@ describe("AdminAuditPage", () => {
     );
     await waitFor(() => expect(getByText("bob")).toBeDefined());
     expect(getByText("10.0.0.1")).toBeDefined();
-    fireEvent.click(getByRole("combobox", { name: "Filter by method" }));
-    fireEvent.click(await screen.findByRole("option", { name: "password" }));
+    const trigger = getByRole("button", { name: "Filter by method" });
+    openMenu(trigger);
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "totp" }));
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "password" }));
+    closeMenu();
+    await waitFor(() => expect(trigger.textContent).toContain("password, totp"));
     fireEvent.click(getByRole("button", { name: "Filter" }));
     await waitFor(() => expect(seen.length).toBeGreaterThan(1));
-    expect(seen[seen.length - 1]).toContain("method=password");
+    expect(seen[seen.length - 1]).toContain("method=password%2Ctotp");
+    expect(seen[seen.length - 1]).not.toContain("result=");
+  });
+
+  it("unchecking every method goes back to any method", async () => {
+    const seen: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string | URL | Request) => {
+        seen.push(String(url));
+        return Response.json({ entries: [entry], total: 1 });
+      }),
+    );
+    const { getByRole, getByText } = render(
+      <MemoryRouter>
+        <AdminAuditPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(getByText("bob")).toBeDefined());
+    const trigger = getByRole("button", { name: "Filter by method" });
+    openMenu(trigger);
+    const ldap = await screen.findByRole("menuitemcheckbox", { name: "ldap" });
+    fireEvent.click(ldap);
+    await waitFor(() => expect(ldap.getAttribute("aria-checked")).toBe("true"));
+    fireEvent.click(ldap);
+    await waitFor(() => expect(ldap.getAttribute("aria-checked")).toBe("false"));
+    closeMenu();
+    await waitFor(() => expect(trigger.textContent).toContain("Any method"));
+    fireEvent.click(getByRole("button", { name: "Filter" }));
+    await waitFor(() => expect(seen.length).toBeGreaterThan(1));
+    expect(seen[seen.length - 1]).not.toContain("method=");
   });
 
   it("downloads the CSV with the active filters", async () => {
@@ -72,8 +115,9 @@ describe("AdminAuditPage", () => {
         </MemoryRouter>,
       );
       await waitFor(() => expect(getByText("10.0.0.1")).toBeDefined());
-      fireEvent.click(getByRole("combobox", { name: "Filter by result" }));
-      fireEvent.click(await screen.findByRole("option", { name: "failure" }));
+      openMenu(getByRole("button", { name: "Filter by result" }));
+      fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "failure" }));
+      closeMenu();
       fireEvent.click(getByRole("button", { name: "Filter" }));
       await waitFor(() => expect(seen.some((u) => u.includes("result=failure"))).toBe(true));
       fireEvent.click(getByRole("button", { name: "Export CSV" }));

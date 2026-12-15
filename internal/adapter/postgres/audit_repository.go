@@ -46,12 +46,12 @@ func (r *AuditRepository) List(ctx context.Context, f domain.AuditFilter) ([]dom
 		FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id
 		WHERE ($1::uuid IS NULL OR a.actor_user_id = $1)
 		  AND ($2::uuid IS NULL OR a.application_id = $2)
-		  AND ($3 = '' OR a.method = $3)
-		  AND ($4 = '' OR a.result = $4)
+		  AND (cardinality($3::text[]) = 0 OR a.method = ANY($3))
+		  AND (cardinality($4::text[]) = 0 OR a.result = ANY($4))
 		  AND ($5::timestamptz IS NULL OR a.at >= $5)
 		  AND ($6::timestamptz IS NULL OR a.at <= $6)
 		ORDER BY a.at DESC, a.id DESC LIMIT $7 OFFSET $8`
-	rows, err := r.db.Pool.Query(ctx, q, f.ActorUserID, f.ApplicationID, f.Method, f.Result, f.Since, f.Until, limit, offset)
+	rows, err := r.db.Pool.Query(ctx, q, f.ActorUserID, f.ApplicationID, nonNil(f.Methods), nonNil(f.Results), f.Since, f.Until, limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -62,12 +62,12 @@ func (r *AuditRepository) List(ctx context.Context, f domain.AuditFilter) ([]dom
 	const cq = `SELECT COUNT(*) FROM audit_log
 		WHERE ($1::uuid IS NULL OR actor_user_id = $1)
 		  AND ($2::uuid IS NULL OR application_id = $2)
-		  AND ($3 = '' OR method = $3)
-		  AND ($4 = '' OR result = $4)
+		  AND (cardinality($3::text[]) = 0 OR method = ANY($3))
+		  AND (cardinality($4::text[]) = 0 OR result = ANY($4))
 		  AND ($5::timestamptz IS NULL OR at >= $5)
 		  AND ($6::timestamptz IS NULL OR at <= $6)`
 	var total int
-	if err := r.db.Pool.QueryRow(ctx, cq, f.ActorUserID, f.ApplicationID, f.Method, f.Result, f.Since, f.Until).Scan(&total); err != nil {
+	if err := r.db.Pool.QueryRow(ctx, cq, f.ActorUserID, f.ApplicationID, nonNil(f.Methods), nonNil(f.Results), f.Since, f.Until).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	return entries, total, nil
@@ -109,4 +109,12 @@ func nullIP(ip string) any {
 		return nil
 	}
 	return ip
+}
+
+// nonNil sends an empty text[] instead of NULL so cardinality() is 0.
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
 }

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -499,10 +500,10 @@ func (f *fakeAuditStore) Append(_ context.Context, e domain.AuditEntry) error {
 func (f *fakeAuditStore) List(_ context.Context, flt domain.AuditFilter) ([]domain.AuditEntry, int, error) {
 	var out []domain.AuditEntry
 	for _, e := range f.entries {
-		if flt.Method != "" && e.Method != flt.Method {
+		if len(flt.Methods) > 0 && !slices.Contains(flt.Methods, e.Method) {
 			continue
 		}
-		if flt.Result != "" && e.Result != flt.Result {
+		if len(flt.Results) > 0 && !slices.Contains(flt.Results, e.Result) {
 			continue
 		}
 		out = append(out, e)
@@ -1348,8 +1349,17 @@ func TestAdminAuditAndLDAPTest(t *testing.T) {
 		t.Fatalf("audit = %d, %v", code, out)
 	}
 	code, out = h.do(http.MethodGet, "/api/admin/audit?method=password&result=success", nil)
-	if code != http.StatusOK {
-		t.Fatalf("audit filter = %d", code)
+	if code != http.StatusOK || out["total"] == float64(0) {
+		t.Fatalf("audit filter = %d, %v", code, out)
+	}
+	single := out["total"]
+	code, out = h.do(http.MethodGet, "/api/admin/audit?method=password,totp&result=success", nil)
+	if code != http.StatusOK || out["total"] != single {
+		t.Fatalf("audit multi filter = %d, total %v, want %v", code, out["total"], single)
+	}
+	code, out = h.do(http.MethodGet, "/api/admin/audit?method=totp,radius", nil)
+	if code != http.StatusOK || out["total"] != float64(0) {
+		t.Fatalf("audit unmatched multi filter = %d, total %v, want 0", code, out["total"])
 	}
 	code, _ = h.do(http.MethodGet, "/api/admin/audit?since=not-a-time", nil)
 	if code != http.StatusBadRequest {
@@ -1443,5 +1453,32 @@ func TestBindingJSONCarriesNames(t *testing.T) {
 		if _, ok := bare[k]; ok {
 			t.Fatalf("bare binding JSON carries %q: %v", k, bare)
 		}
+	}
+}
+
+func TestParseAuditFilterLists(t *testing.T) {
+	cases := []struct {
+		name    string
+		q       map[string][]string
+		methods []string
+		results []string
+	}{
+		{"absent means any", map[string][]string{}, nil, nil},
+		{"single value", map[string][]string{"method": {"password"}}, []string{"password"}, nil},
+		{"comma list", map[string][]string{"method": {"password,totp"}, "result": {"failure"}},
+			[]string{"password", "totp"}, []string{"failure"}},
+		{"blanks, spaces and dupes dropped", map[string][]string{"method": {" ldap , ,ldap,saml"}, "result": {","}},
+			[]string{"ldap", "saml"}, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, bad := parseAuditFilter(c.q, 10, 0)
+			if bad != "" {
+				t.Fatalf("bad = %q", bad)
+			}
+			if !slices.Equal(f.Methods, c.methods) || !slices.Equal(f.Results, c.results) {
+				t.Errorf("methods=%q results=%q, want %q %q", f.Methods, f.Results, c.methods, c.results)
+			}
+		})
 	}
 }
