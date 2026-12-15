@@ -113,7 +113,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(identityhub_auth_success_total{method=\"password\"}[1h])) / (sum(increase(identityhub_auth_success_total{method=\"password\"}[1h])) + sum(increase(identityhub_auth_failures_total{method=\"password\"}[1h])))"
+          "expr": "(sum(increase(identityhub_auth_success_total{method=\"password\"}[1h])) or vector(0)) / (((sum(increase(identityhub_auth_success_total{method=\"password\"}[1h])) or vector(0)) + (sum(increase(identityhub_auth_failures_total{method=\"password\"}[1h])) or vector(0))) > 0)"
         }
       ]
     },

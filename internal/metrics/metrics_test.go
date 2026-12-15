@@ -3,6 +3,7 @@ package metrics
 import (
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -10,6 +11,36 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
 )
+
+// Given a fresh process, when nothing has authenticated yet, then every
+// interactive method already exports a 0 series for both outcomes, so the
+// first event after a restart is a visible 0 -> 1 step for rate().
+func TestAuthSeriesPreinitialized(t *testing.T) {
+	for _, vec := range []*prometheus.CounterVec{newAuthCounter("t_failures"), newAuthCounter("t_successes")} {
+		preinitAuth(vec)
+		if n := testutil.CollectAndCount(vec); n != len(interactiveMethods) {
+			t.Fatalf("series = %d, want %d", n, len(interactiveMethods))
+		}
+		for _, m := range interactiveMethods {
+			if got := testutil.ToFloat64(vec.WithLabelValues(m, AppGlobal)); got != 0 {
+				t.Errorf("%s/global = %v, want 0", m, got)
+			}
+		}
+	}
+	if !reflect.DeepEqual(interactiveMethods, []string{"password", "totp", "recovery"}) {
+		t.Errorf("interactiveMethods = %v", interactiveMethods)
+	}
+	// The package-level counters are pre-initialized at import time.
+	for name, vec := range map[string]*prometheus.CounterVec{"failures": AuthFailures, "successes": AuthSuccesses} {
+		if n := testutil.CollectAndCount(vec); n < len(interactiveMethods) {
+			t.Errorf("%s series at startup = %d, want >= %d", name, n, len(interactiveMethods))
+		}
+	}
+}
+
+func newAuthCounter(name string) *prometheus.CounterVec {
+	return prometheus.NewCounterVec(prometheus.CounterOpts{Name: name}, []string{"method", "app"})
+}
 
 func TestObserveAuthFailure(t *testing.T) {
 	before := testutil.ToFloat64(AuthFailures.WithLabelValues("password", AppGlobal))

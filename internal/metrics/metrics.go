@@ -62,6 +62,24 @@ var (
 	}, []string{"method", "path"})
 )
 
+// interactiveMethods are the HTTP login steps with a fixed app label.
+// Launch is per app slug, so it cannot be known up front.
+var interactiveMethods = []string{"password", "totp", "recovery"}
+
+// Counters only export a series after their first Inc, so a fresh pod
+// would show "No data" and rate() would miss the first event after every
+// restart. Seed each known series at 0 instead.
+func init() {
+	preinitAuth(AuthFailures)
+	preinitAuth(AuthSuccesses)
+}
+
+func preinitAuth(vec *prometheus.CounterVec) {
+	for _, m := range interactiveMethods {
+		vec.WithLabelValues(m, AppGlobal)
+	}
+}
+
 // ObserveAuthFailure records one failed authentication.
 func ObserveAuthFailure(method, app string) {
 	AuthFailures.WithLabelValues(method, app).Inc()
