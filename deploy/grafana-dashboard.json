@@ -1,13 +1,16 @@
 {
   "uid": "identityhub-overview",
   "title": "IdentityHub Overview",
-  "description": "Cutover monitoring: auth success/failures, legacy binds, HTTP latency, DB pool, users/sessions/API keys. Metrics from /metrics (see internal/metrics).",
+  "description": "Auth success/failures, legacy binds, HTTP, DB pool and users/sessions/API keys. Metrics from /metrics (see internal/metrics and internal/adapter/postgres/metrics.go).",
   "tags": ["identityhub"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "30s",
-  "time": { "from": "now-6h", "to": "now" },
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
   "templating": {
     "list": [
       {
@@ -17,204 +20,463 @@
         "current": {},
         "hide": 0,
         "label": "Prometheus"
+      },
+      {
+        "name": "instance",
+        "type": "query",
+        "label": "Pod",
+        "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+        "query": {
+          "query": "label_values(identityhub_http_requests_total, instance)",
+          "refId": "instance"
+        },
+        "definition": "label_values(identityhub_http_requests_total, instance)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "sort": 1,
+        "hide": 0
       }
     ]
   },
   "panels": [
     {
       "id": 1,
-      "type": "stat",
-      "title": "Auth failures (1h)",
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(increase(identityhub_auth_failures_total[1h]))"
-        }
-      ]
+      "type": "row",
+      "title": "Overview",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "panels": []
     },
     {
       "id": 2,
-      "type": "timeseries",
-      "title": "Auth failure rate by method",
-      "gridPos": { "h": 8, "w": 12, "x": 6, "y": 0 },
+      "type": "stat",
+      "title": "Login success rate (1h)",
+      "description": "Share of password logins that succeeded. No data means no password login in the last hour.",
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.8
+              },
+              {
+                "color": "green",
+                "value": 0.95
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "min": 0,
+          "max": 1
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (method) (rate(identityhub_auth_failures_total[5m]))",
-          "legendFormat": "{{method}}"
+          "expr": "(sum(increase(identityhub_auth_success_total{method=\"password\",instance=~\"$instance\"}[1h])) or vector(0)) / (((sum(increase(identityhub_auth_success_total{method=\"password\",instance=~\"$instance\"}[1h])) or vector(0)) + (sum(increase(identityhub_auth_failures_total{method=\"password\",instance=~\"$instance\"}[1h])) or vector(0))) > 0)"
         }
       ]
     },
     {
       "id": 3,
-      "type": "timeseries",
-      "title": "Auth failure rate by app (top 10)",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "type": "stat",
+      "title": "Auth failures (1h)",
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "topk(10, sum by (app) (rate(identityhub_auth_failures_total[5m])))",
-          "legendFormat": "{{app}}"
+          "expr": "sum(increase(identityhub_auth_failures_total{instance=~\"$instance\"}[1h])) or vector(0)"
         }
       ]
     },
     {
       "id": 4,
-      "type": "timeseries",
-      "title": "Legacy binds by protocol and result",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "type": "stat",
+      "title": "Active users",
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (protocol, result) (rate(identityhub_legacy_binds_total[5m]))",
-          "legendFormat": "{{protocol}} {{result}}"
+          "expr": "max(sum by (instance) (identityhub_users{active=\"true\",instance=~\"$instance\"}))"
         }
       ]
     },
     {
       "id": 5,
-      "type": "timeseries",
-      "title": "HTTP p95 latency by route",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "type": "stat",
+      "title": "Active sessions",
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, path) (rate(identityhub_http_request_duration_seconds_bucket[5m])))",
-          "legendFormat": "{{path}}"
+          "expr": "max(identityhub_active_sessions{instance=~\"$instance\"})"
         }
       ]
     },
     {
       "id": 6,
-      "type": "timeseries",
-      "title": "HTTP 5xx rate",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "type": "stat",
+      "title": "Active API keys",
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "decimals": 0
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(identityhub_http_requests_total{status=~\"5..\"}[5m]))"
+          "expr": "max(identityhub_active_api_keys{instance=~\"$instance\"})"
         }
       ]
     },
     {
       "id": 7,
       "type": "stat",
-      "title": "Password login success rate (1h)",
-      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 24 },
+      "title": "Stats read errors (1h)",
+      "description": "Failed reads of the user/session/API key gauges. Non-zero: those stats are missing for that scrape.",
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 } },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        }
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "area"
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(increase(identityhub_auth_success_total{method=\"password\"}[1h])) or vector(0)) / (((sum(increase(identityhub_auth_success_total{method=\"password\"}[1h])) or vector(0)) + (sum(increase(identityhub_auth_failures_total{method=\"password\"}[1h])) or vector(0))) > 0)"
+          "expr": "sum(increase(identityhub_stats_scrape_errors_total{instance=~\"$instance\"}[1h])) or vector(0)"
         }
       ]
     },
     {
       "id": 8,
-      "type": "stat",
-      "title": "Active users",
-      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 24 },
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum(identityhub_users{active=\"true\"})"
-        }
-      ]
+      "type": "row",
+      "title": "Authentication",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "panels": []
     },
     {
       "id": 9,
-      "type": "stat",
-      "title": "Active sessions",
-      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 24 },
+      "type": "timeseries",
+      "title": "Auth failure rate by method",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "identityhub_active_sessions"
+          "expr": "sum by (method) (rate(identityhub_auth_failures_total{instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{method}}"
         }
       ]
     },
     {
       "id": 10,
-      "type": "stat",
-      "title": "Active API keys",
-      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 24 },
+      "type": "timeseries",
+      "title": "Auth success rate by method",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "identityhub_active_api_keys"
+          "expr": "sum by (method) (rate(identityhub_auth_success_total{instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{method}}"
         }
       ]
     },
     {
       "id": 11,
       "type": "timeseries",
-      "title": "Auth success rate by method",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
+      "title": "Auth failure rate by app (top 10)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (method) (rate(identityhub_auth_success_total[5m]))",
-          "legendFormat": "{{method}}"
+          "expr": "topk(10, sum by (app) (rate(identityhub_auth_failures_total{instance=~\"$instance\"}[5m])))",
+          "legendFormat": "{{app}}"
         }
       ]
     },
     {
       "id": 12,
       "type": "timeseries",
-      "title": "DB pool connections",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 28 },
+      "title": "Legacy binds by protocol and result",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        }
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "identityhub_db_pool_connections",
-          "legendFormat": "{{state}}"
+          "expr": "sum by (protocol, result) (rate(identityhub_legacy_binds_total{instance=~\"$instance\"}[5m]))",
+          "legendFormat": "{{protocol}} {{result}}"
         }
       ]
     },
     {
       "id": 13,
+      "type": "row",
+      "title": "HTTP",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+      "panels": []
+    },
+    {
+      "id": 14,
       "type": "timeseries",
-      "title": "DB pool waits and avg acquire time",
-      "gridPos": { "h": 8, "w": 18, "x": 0, "y": 36 },
+      "title": "HTTP p95 latency by route (top 10)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": {}, "overrides": [{ "matcher": { "id": "byName", "options": "avg acquire (s)" }, "properties": [{ "id": "unit", "value": "s" }, { "id": "custom.axisPlacement", "value": "right" }] }] },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        }
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(identityhub_db_pool_acquire_wait_total[5m])",
-          "legendFormat": "waits/s"
-        },
-        {
-          "refId": "B",
-          "expr": "rate(identityhub_db_pool_acquire_seconds_total[5m]) / rate(identityhub_db_pool_acquire_total[5m])",
-          "legendFormat": "avg acquire (s)"
+          "expr": "topk(10, histogram_quantile(0.95, sum by (le, path) (rate(identityhub_http_request_duration_seconds_bucket{instance=~\"$instance\"}[5m]))))",
+          "legendFormat": "{{path}}"
         }
       ]
     },
     {
-      "id": 14,
-      "type": "stat",
-      "title": "Stats read errors (1h)",
-      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 36 },
+      "id": 15,
+      "type": "timeseries",
+      "title": "HTTP 5xx rate",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "fieldConfig": { "defaults": { "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } } },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          }
+        }
+      },
       "targets": [
         {
           "refId": "A",
-          "expr": "increase(identityhub_stats_scrape_errors_total[1h])"
+          "expr": "sum(rate(identityhub_http_requests_total{status=~\"5..\",instance=~\"$instance\"}[5m])) or vector(0)",
+          "legendFormat": "5xx"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "row",
+      "title": "Database",
+      "collapsed": false,
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 31 },
+      "panels": []
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "DB pool connections",
+      "description": "Summed across pods: max is the total connection budget against Postgres.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (state) (identityhub_db_pool_connections{instance=~\"$instance\"})",
+          "legendFormat": "{{state}}"
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "DB pool waits and avg acquire time",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "avg acquire"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(identityhub_db_pool_acquire_wait_total{instance=~\"$instance\"}[5m]))",
+          "legendFormat": "waits/s"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(identityhub_db_pool_acquire_seconds_total{instance=~\"$instance\"}[5m])) / (sum(rate(identityhub_db_pool_acquire_total{instance=~\"$instance\"}[5m])) > 0)",
+          "legendFormat": "avg acquire"
         }
       ]
     }
