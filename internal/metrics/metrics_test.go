@@ -23,6 +23,18 @@ func TestObserveAuthFailure(t *testing.T) {
 	}
 }
 
+func TestObserveAuthSuccess(t *testing.T) {
+	before := testutil.ToFloat64(AuthSuccesses.WithLabelValues("password", AppGlobal))
+	ObserveAuthSuccess("password", AppGlobal)
+	ObserveAuthSuccess("launch", "wiki")
+	if got := testutil.ToFloat64(AuthSuccesses.WithLabelValues("password", AppGlobal)); got != before+1 {
+		t.Errorf("password/global = %v, want %v", got, before+1)
+	}
+	if got := testutil.ToFloat64(AuthSuccesses.WithLabelValues("launch", "wiki")); got != 1 {
+		t.Errorf("launch/wiki = %v, want 1", got)
+	}
+}
+
 func TestObserveLegacyBind(t *testing.T) {
 	before := testutil.ToFloat64(LegacyBinds.WithLabelValues("ldap", "success"))
 	ObserveLegacyBind("ldap", true)

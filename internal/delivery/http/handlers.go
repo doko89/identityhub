@@ -224,6 +224,7 @@ func (h *Handlers) handleLogin(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	h.limiter.Reset("login:lock:" + strings.ToLower(username))
+	metrics.ObserveAuthSuccess(domain.MethodPassword, metrics.AppGlobal)
 
 	// Second step: admins always, enrolled users by opt-in (PRD §6.6).
 	// The password login already audited; the pending session carries

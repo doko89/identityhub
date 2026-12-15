@@ -32,6 +32,14 @@ var (
 		Help: "Failed authentication attempts by method and application.",
 	}, []string{"method", "app"})
 
+	// AuthSuccesses mirrors AuthFailures for the HTTP surface (password,
+	// MFA second step, app launch) so success rate is computable per
+	// method; LDAP/RADIUS successes live in LegacyBinds.
+	AuthSuccesses = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "identityhub_auth_success_total",
+		Help: "Successful authentication steps by method and application.",
+	}, []string{"method", "app"})
+
 	// LegacyBinds counts LDAP and RADIUS bind outcomes (volume, not
 	// just failures, so success rate is computable).
 	LegacyBinds = promauto.NewCounterVec(prometheus.CounterOpts{
@@ -57,6 +65,11 @@ var (
 // ObserveAuthFailure records one failed authentication.
 func ObserveAuthFailure(method, app string) {
 	AuthFailures.WithLabelValues(method, app).Inc()
+}
+
+// ObserveAuthSuccess records one successful authentication step.
+func ObserveAuthSuccess(method, app string) {
+	AuthSuccesses.WithLabelValues(method, app).Inc()
 }
 
 // ObserveLegacyBind records one LDAP or RADIUS bind outcome.

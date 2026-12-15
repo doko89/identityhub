@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	adaptercrypto "github.com/identityhub/identityhub/internal/adapter/crypto"
 	"github.com/identityhub/identityhub/internal/adapter/oidc"
@@ -37,6 +38,7 @@ import (
 	adaptersaml "github.com/identityhub/identityhub/internal/adapter/saml"
 	"github.com/identityhub/identityhub/internal/adapter/storage"
 	"github.com/identityhub/identityhub/internal/domain"
+	"github.com/identityhub/identityhub/internal/metrics"
 	usecaseapp "github.com/identityhub/identityhub/internal/usecase/app"
 	usecaseasset "github.com/identityhub/identityhub/internal/usecase/asset"
 	usecaseaudit "github.com/identityhub/identityhub/internal/usecase/audit"
@@ -371,12 +373,16 @@ func TestMFALoginVerifyAndReplay(t *testing.T) {
 	}); code != 401 {
 		t.Fatalf("bad code = %d (%v), want 401", code, body)
 	}
-	// Fresh code completes the login.
+	// Fresh code completes the login and counts one TOTP success.
+	totpOK := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues(domain.MethodTOTP, metrics.AppGlobal))
 	fresh := fx.currentCode(secret)
 	if code, body := doJSON(t, b, http.MethodPost, fx.srv.URL+"/api/auth/mfa/totp", map[string]any{
 		"code": fresh,
 	}); code != 200 || body["mfa_required"] == true {
 		t.Fatalf("verify = %d (%v), want completed login", code, body)
+	}
+	if got := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues(domain.MethodTOTP, metrics.AppGlobal)); got != totpOK+1 {
+		t.Errorf("totp successes = %v, want %v", got, totpOK+1)
 	}
 	// The same code can never verify twice (atomic anti-replay): log
 	// out, pass the password again, and replay.
@@ -414,10 +420,14 @@ func TestMFARecoveryCodeE2E(t *testing.T) {
 		t.Fatalf("unknown recovery code = %d, want 401", code)
 	}
 	// Real code completes the login exactly once.
+	recOK := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues("recovery", metrics.AppGlobal))
 	if code, _ := doJSON(t, b, http.MethodPost, fx.srv.URL+"/api/auth/mfa/totp", map[string]any{
 		"recovery_code": codes[0],
 	}); code != 200 {
 		t.Fatalf("recovery login = %d, want 200", code)
+	}
+	if got := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues("recovery", metrics.AppGlobal)); got != recOK+1 {
+		t.Errorf("recovery successes = %v, want %v", got, recOK+1)
 	}
 	if code, _ := doJSON(t, b, http.MethodPost, fx.srv.URL+"/api/auth/logout", nil); code != 204 {
 		t.Fatalf("logout = %d", code)
@@ -615,8 +625,14 @@ func TestDashboardBindingsE2E(t *testing.T) {
 	} else if body["launch_url"] == "" {
 		t.Fatalf("launch must carry the URL: %v", body)
 	}
+	if got := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues("launch", openSlug)); got != 1 {
+		t.Errorf("launch successes for %s = %v, want 1", openSlug, got)
+	}
 	if code, _ := doJSON(t, a, http.MethodGet, fx.srv.URL+"/api/apps/"+lockedSlug+"/launch", nil); code != 403 {
 		t.Fatalf("launch locked = %d, want 403", code)
+	}
+	if got := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues("launch", lockedSlug)); got != 0 {
+		t.Errorf("launch successes for denied %s = %v, want 0", lockedSlug, got)
 	}
 	if code, _ := doJSON(t, a, http.MethodGet, fx.srv.URL+"/api/apps/"+hiddenSlug+"/launch", nil); code != 404 {
 		t.Fatalf("launch hidden = %d, want 404", code)
