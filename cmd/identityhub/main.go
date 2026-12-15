@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/identityhub/identityhub/internal/adapter/crypto"
 	"github.com/identityhub/identityhub/internal/adapter/ldapclient"
 	"github.com/identityhub/identityhub/internal/adapter/mailer"
@@ -357,6 +359,9 @@ func runServe(args []string) error {
 		MFA: svc.mfa, Apps: svc.apps, Assets: svc.assets, Storage: svc.files, Sealer: svc.sealer,
 		Branding: svc.branding, Providers: svc.providers, APIKeys: svc.apiKeys,
 	})
+	// Pool + user/session/API key gauges ride the default registry that
+	// /metrics serves; only serve registers them (the worker exposes none).
+	prometheus.MustRegister(postgres.NewMetricsCollector(db, log))
 	handler := deliveryhttp.NewRouter(deliveryhttp.Deps{Sessions: sessions, DB: db, Handlers: handlers})
 
 	ldapSrv, err := startLDAPProvider(cfg, log, svc)
