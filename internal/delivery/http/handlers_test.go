@@ -783,12 +783,30 @@ func TestLoginFailureObserved(t *testing.T) {
 	u := localUser("ara", "correct-horse-12")
 	h := newAPI(t, u)
 	before := testutil.ToFloat64(metrics.AuthFailures.WithLabelValues("password", metrics.AppGlobal))
+	okBefore := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues("password", metrics.AppGlobal))
 	code, _ := h.do(http.MethodPost, "/api/auth/login", map[string]string{"username": "ara", "password": "wrong-password"})
 	if code != http.StatusUnauthorized {
 		t.Fatalf("bad password = %d, want 401", code)
 	}
 	if got := testutil.ToFloat64(metrics.AuthFailures.WithLabelValues("password", metrics.AppGlobal)); got != before+1 {
 		t.Errorf("auth failures = %v, want %v", got, before+1)
+	}
+	if got := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues("password", metrics.AppGlobal)); got != okBefore {
+		t.Errorf("auth successes = %v, want unchanged %v", got, okBefore)
+	}
+}
+
+func TestLoginSuccessObserved(t *testing.T) {
+	u := localUser("ara", "correct-horse-12")
+	h := newAPI(t, u)
+	before := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues("password", metrics.AppGlobal))
+	failBefore := testutil.ToFloat64(metrics.AuthFailures.WithLabelValues("password", metrics.AppGlobal))
+	h.login(t, "ara", "correct-horse-12")
+	if got := testutil.ToFloat64(metrics.AuthSuccesses.WithLabelValues("password", metrics.AppGlobal)); got != before+1 {
+		t.Errorf("auth successes = %v, want %v", got, before+1)
+	}
+	if got := testutil.ToFloat64(metrics.AuthFailures.WithLabelValues("password", metrics.AppGlobal)); got != failBefore {
+		t.Errorf("auth failures = %v, want unchanged %v", got, failBefore)
 	}
 }
 

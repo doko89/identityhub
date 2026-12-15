@@ -76,6 +76,7 @@ func (h *Handlers) handleVerifyTOTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	h.limiter.Reset(lockKey)
+	metrics.ObserveAuthSuccess(method, metrics.AppGlobal)
 	if !pending {
 		// Step-up on a full session: stamp the verification time.
 		h.sessions.Put(req.Context(), SessionMFAVerifiedAt, time.Now().UTC().Format(time.RFC3339Nano))

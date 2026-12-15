@@ -113,6 +113,7 @@ func (h *Handlers) handleLaunch(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 	}
+	metrics.ObserveAuthSuccess("launch", slug)
 	// Best effort: the recents row must never break a launch.
 	if err := h.apps.RecordLaunch(req.Context(), u.ID, a.ID); err != nil {
 		h.log.Error("record launch failed", "error", err)
