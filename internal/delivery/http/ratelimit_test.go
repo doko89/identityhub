@@ -91,3 +91,44 @@ func TestPurgeKeepsTableBounded(t *testing.T) {
 		t.Fatalf("windows = %d, want purge to bound growth", n)
 	}
 }
+
+func TestReleaseAndBlockedFor(t *testing.T) {
+	now := time.Now()
+	l := NewLimiter()
+	l.now = func() time.Time { return now }
+
+	if got := l.BlockedFor("w", "u"); got != 0 {
+		t.Fatalf("BlockedFor fresh = %v, want 0", got)
+	}
+	for i := 0; i < 3; i++ {
+		l.Allow("w", 3, time.Minute)
+	}
+	if got := l.BlockedFor("w"); got != time.Minute {
+		t.Fatalf("BlockedFor exhausted window = %v, want 1m", got)
+	}
+	for i := 0; i < LockoutThreshold; i++ {
+		l.NoteFailure("u")
+	}
+	if got := l.BlockedFor("u", "w"); got != time.Minute {
+		t.Fatalf("BlockedFor lockout = %v, want 1m", got)
+	}
+
+	l.Release("w", "u", "never-seen")
+	if got := l.BlockedFor("w", "u"); got != 0 {
+		t.Fatalf("BlockedFor after Release = %v, want 0", got)
+	}
+	if !l.Allow("w", 3, time.Minute) {
+		t.Fatal("Allow after Release = false, want true")
+	}
+	if locked, _ := l.Locked("u"); locked {
+		t.Fatal("Locked after Release = true, want false")
+	}
+}
+
+func TestBlockedForIgnoresPartialWindow(t *testing.T) {
+	l := NewLimiter()
+	l.Allow("w", 3, time.Minute)
+	if got := l.BlockedFor("w"); got != 0 {
+		t.Fatalf("BlockedFor under limit = %v, want 0", got)
+	}
+}

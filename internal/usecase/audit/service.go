@@ -45,6 +45,7 @@ const (
 	ActionAttrDefUpdate      = "attr_def_update"
 	ActionAttrDefDelete      = "attr_def_delete"
 	ActionUserAttrsUpdate    = "user_attrs_update"
+	ActionRateLimitRelease   = "rate_limit_release"
 )
 
 // Service validates and persists audit entries.

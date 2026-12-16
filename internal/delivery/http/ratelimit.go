@@ -46,6 +46,7 @@ const (
 
 type window struct {
 	count int
+	limit int
 	reset time.Time
 }
 
@@ -78,7 +79,7 @@ func (l *Limiter) Allow(key string, limit int, per time.Duration) bool {
 	now := l.now()
 	w, ok := l.windows[key]
 	if !ok || !now.Before(w.reset) {
-		l.windows[key] = &window{count: 1, reset: now.Add(per)}
+		l.windows[key] = &window{count: 1, limit: limit, reset: now.Add(per)}
 		l.maybePurge(now)
 		return true
 	}
@@ -132,6 +133,36 @@ func (l *Limiter) Reset(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.failures, key)
+}
+
+// Release clears the window budget and any lockout for every key, so the
+// next attempt starts from a clean slate (admin release).
+func (l *Limiter) Release(keys ...string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, k := range keys {
+		delete(l.windows, k)
+		delete(l.failures, k)
+	}
+}
+
+// BlockedFor reports how long until every key would accept a request
+// again: the longest remaining lockout or exhausted window among keys.
+// Zero means none of them is currently blocking.
+func (l *Limiter) BlockedFor(keys ...string) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	var longest time.Duration
+	for _, k := range keys {
+		if w, ok := l.windows[k]; ok && w.count >= w.limit && now.Before(w.reset) {
+			longest = max(longest, w.reset.Sub(now))
+		}
+		if f, ok := l.failures[k]; ok && now.Before(f.lockedUntil) {
+			longest = max(longest, f.lockedUntil.Sub(now))
+		}
+	}
+	return longest
 }
 
 // maybePurge drops expired buckets when the table grows. Callers must

@@ -91,6 +91,7 @@ func (h *Handlers) mount(r *chi.Mux) {
 		r.Delete("/users/{id}", h.handleAdminDeleteUser)
 		r.Post("/users/{id}/password", h.handleAdminSetPassword)
 		r.Post("/users/{id}/invite", h.handleAdminInviteUser)
+		r.Post("/users/{id}/rate-limit/release", h.handleAdminReleaseRateLimit)
 		r.Get("/groups", h.handleAdminListGroups)
 		r.Post("/groups", h.handleAdminCreateGroup)
 		r.Get("/groups/{id}", h.handleAdminGetGroup)

@@ -40,6 +40,30 @@ describe("AdminUsersPage", () => {
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/admin/users?");
   });
 
+  it("releases a rate-limited user and clears the badge", async () => {
+    const limited = { ...alice, rate_limited: true, rate_limit_retry_after: 42 };
+    const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (typeof url === "string" && url.startsWith("/api/admin/users?")) {
+        return Response.json({ users: [limited, { ...alice, id: "2", username: "bob" }], total: 2 });
+      }
+      expect(url).toBe(`/api/admin/users/${alice.id}/rate-limit/release`);
+      expect(init?.method).toBe("POST");
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { getByText, getByRole, queryByText, queryAllByRole } = render(
+      <MemoryRouter>
+        <AdminUsersPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(getByText("Rate limited")).toBeDefined());
+    // Only the limited row offers a release.
+    expect(queryAllByRole("button", { name: /Release rate limit/ })).toHaveLength(1);
+    fireEvent.click(getByRole("button", { name: "Release rate limit for alice" }));
+    await waitFor(() => expect(queryByText("Rate limited")).toBeNull());
+    expect(queryAllByRole("button", { name: /Release rate limit/ })).toHaveLength(0);
+  });
+
   it("creates a user and prepends the row", async () => {
     const bob = { ...alice, id: "22222222-2222-2222-2222-222222222222", username: "bob", email: "bob@example.com" };
     const fetchMock = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {

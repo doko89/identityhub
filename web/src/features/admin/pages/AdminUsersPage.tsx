@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { KeyRound, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
+import { KeyRound, LockOpen, Pencil, Plus, RotateCcw, ShieldCheck, Trash2 } from "lucide-react";
 import { ApiError } from "@/shared/api/client";
 import { ImageDropzone } from "@/features/uploads/components/ImageDropzone";
 import { Avatar, AvatarFallback, AvatarImage } from "@/shared/ui/avatar";
@@ -51,6 +51,7 @@ import {
   hasAttrDraft,
   listAttrDefs,
   listUsers,
+  releaseUserRateLimit,
   resetUserMFA,
   setAdmin,
   setUserAttrs,
@@ -216,6 +217,11 @@ export function AdminUsersPage() {
                       </TableCell>
                       <TableCell>
                         {u.is_active ? <Badge>Active</Badge> : <Badge variant="secondary">Disabled</Badge>}
+                        {u.rate_limited === true && (
+                          <Badge variant="outline" className="ml-1.5">
+                            Rate limited
+                          </Badge>
+                        )}
                       </TableCell>
                       <TableCell>
                         {u.is_admin ? (
@@ -236,6 +242,23 @@ export function AdminUsersPage() {
                           >
                             <Pencil className="size-4" />
                           </RowButton>
+                          {u.rate_limited === true && (
+                            <ReleaseButton
+                              user={u}
+                              onError={setNotice}
+                              onReleased={() =>
+                                setUsers((prev) =>
+                                  prev === null
+                                    ? prev
+                                    : prev.map((x) =>
+                                        x.id === u.id
+                                          ? { ...x, rate_limited: false, rate_limit_retry_after: 0 }
+                                          : x,
+                                      ),
+                                )
+                              }
+                            />
+                          )}
                           <PasswordButton user={u} onError={setNotice} />
                           <MFAResetButton user={u} onError={setNotice} />
                           <DeleteUserButton
@@ -666,6 +689,42 @@ function PasswordButton({ user, onError }: { user: AdminUser; onError: (n: Admin
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function ReleaseButton({
+  user,
+  onError,
+  onReleased,
+}: {
+  user: AdminUser;
+  onError: (n: AdminNotice) => void;
+  onReleased: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+
+  async function run() {
+    setBusy(true);
+    try {
+      await releaseUserRateLimit(user.id);
+      onReleased();
+    } catch (err) {
+      onError(toNotice(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <RowButton
+      label={`Release rate limit for ${user.username}`}
+      title="Release rate limit"
+      onClick={() => {
+        if (!busy) void run();
+      }}
+    >
+      <LockOpen className="size-4" />
+    </RowButton>
   );
 }
 

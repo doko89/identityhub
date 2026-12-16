@@ -16,6 +16,8 @@ export interface AdminUser {
   avatar_url: string;
   groups: string[];
   is_admin: boolean;
+  rate_limited?: boolean;
+  rate_limit_retry_after?: number;
 }
 
 export interface AdminGroup {
@@ -195,6 +197,10 @@ export function setUserPassword(id: string, newPassword: string): Promise<void> 
 
 export function resetUserMFA(id: string): Promise<void> {
   return sendVoid(`/api/admin/users/${encodeURIComponent(id)}/mfa/reset`, "POST");
+}
+
+export function releaseUserRateLimit(id: string): Promise<void> {
+  return sendVoid(`/api/admin/users/${encodeURIComponent(id)}/rate-limit/release`, "POST");
 }
 
 export function deleteUser(id: string): Promise<void> {

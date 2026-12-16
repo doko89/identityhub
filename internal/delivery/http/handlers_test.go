@@ -1500,3 +1500,54 @@ func TestParseAuditFilterLists(t *testing.T) {
 		})
 	}
 }
+
+func TestAdminReleaseRateLimit(t *testing.T) {
+	root := localUser("root", "root-password-12")
+	ara := localUser("ara", "old-password-12")
+	h := newAPI(t, root, ara)
+	_ = h.groups.AddMember(context.Background(), root.ID, h.admin.ID)
+
+	// Five wrong passwords lock ara out, even for the right one.
+	for i := 0; i < LockoutThreshold; i++ {
+		h.do(http.MethodPost, "/api/auth/login", map[string]string{"username": "ara", "password": "wrong-password-1"})
+	}
+	code, _ := h.do(http.MethodPost, "/api/auth/login", map[string]string{"username": "ara", "password": "old-password-12"})
+	if code != http.StatusTooManyRequests {
+		t.Fatalf("locked login = %d, want 429", code)
+	}
+
+	h.login(t, "root", "root-password-12")
+	code, out := h.do(http.MethodGet, "/api/admin/users/"+ara.ID.String(), nil)
+	user, _ := out["user"].(map[string]any)
+	if code != http.StatusOK || user["rate_limited"] != true {
+		t.Fatalf("get locked user = %d, %v, want rate_limited=true", code, out)
+	}
+
+	code, _ = h.do(http.MethodPost, "/api/admin/users/"+ara.ID.String()+"/rate-limit/release", nil)
+	if code != http.StatusNoContent {
+		t.Fatalf("release = %d, want 204", code)
+	}
+	_, out = h.do(http.MethodGet, "/api/admin/users/"+ara.ID.String(), nil)
+	if user, _ = out["user"].(map[string]any); user["rate_limited"] != false {
+		t.Fatalf("after release rate_limited = %v, want false", user["rate_limited"])
+	}
+
+	h.do(http.MethodPost, "/api/auth/logout", nil)
+	h.login(t, "ara", "old-password-12")
+
+	// Unknown and malformed targets; non-admins are refused by the gate.
+	code, _ = h.do(http.MethodPost, "/api/admin/users/"+uuid.NewString()+"/rate-limit/release", nil)
+	if code != http.StatusForbidden {
+		t.Fatalf("member release = %d, want 403", code)
+	}
+	h.do(http.MethodPost, "/api/auth/logout", nil)
+	h.login(t, "root", "root-password-12")
+	code, _ = h.do(http.MethodPost, "/api/admin/users/"+uuid.NewString()+"/rate-limit/release", nil)
+	if code != http.StatusNotFound {
+		t.Fatalf("release unknown = %d, want 404", code)
+	}
+	code, _ = h.do(http.MethodPost, "/api/admin/users/not-a-uuid/rate-limit/release", nil)
+	if code != http.StatusBadRequest {
+		t.Fatalf("release malformed = %d, want 400", code)
+	}
+}

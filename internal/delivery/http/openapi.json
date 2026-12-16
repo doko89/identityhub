@@ -298,6 +298,20 @@
         }
       }
     },
+    "/api/admin/users/{id}/rate-limit/release": {
+      "post": {
+        "tags": ["users"],
+        "summary": "Release a user's rate limits and login lockout",
+        "description": "Clears the per-user buckets (login, TOTP, password, upload, API key) and progressive lockout. Per-IP buckets are untouched. Limiter state is per process, so with several replicas only the serving pod is released.",
+        "parameters": [{ "$ref": "#/components/parameters/UserId" }],
+        "responses": {
+          "204": { "description": "Released" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/NotFound" }
+        }
+      }
+    },
     "/api/admin/groups": {
       "get": {
         "tags": ["groups"],
@@ -1273,7 +1287,9 @@
           "is_active": { "type": "boolean" },
           "is_admin": { "type": "boolean" },
           "source": { "type": "string" },
-          "groups": { "type": "array", "items": { "type": "string" } }
+          "groups": { "type": "array", "items": { "type": "string" } },
+          "rate_limited": { "type": "boolean", "description": "Admin endpoints only: a per-user limit or lockout is active" },
+          "rate_limit_retry_after": { "type": "integer", "description": "Admin endpoints only: seconds until the limit lifts" }
         }
       },
       "Group": {

@@ -15,7 +15,9 @@ const usersUsage = `usage:
   users delete <id>
   users set-password <id> [--password PASS]
   users invite <id>
-  users mfa-reset <id>`
+  users mfa-reset <id>
+  users release <id>
+      (clear the user's rate limits and login lockout)`
 
 func usersCmd(ctx context.Context, c *Client, out *output, args []string) error {
 	if len(args) == 0 {
@@ -38,6 +40,8 @@ func usersCmd(ctx context.Context, c *Client, out *output, args []string) error 
 		return usersInvite(ctx, c, out, args[1:])
 	case "mfa-reset":
 		return usersMFAReset(ctx, c, out, args[1:])
+	case "release":
+		return usersRelease(ctx, c, out, args[1:])
 	default:
 		return usagef("unknown users action %q\n%s", args[0], usersUsage)
 	}
@@ -237,5 +241,16 @@ func usersMFAReset(ctx context.Context, c *Client, out *output, args []string) e
 		return err
 	}
 	out.line("MFA factors cleared for %s; the user re-enrolls at next login", args[0])
+	return nil
+}
+
+func usersRelease(ctx context.Context, c *Client, out *output, args []string) error {
+	if len(args) != 1 {
+		return usagef("users release <id>")
+	}
+	if _, err := c.do(ctx, "POST", "/api/admin/users/"+args[0]+"/rate-limit/release", url.Values{}, nil); err != nil {
+		return err
+	}
+	out.line("Rate limits released for %s", args[0])
 	return nil
 }

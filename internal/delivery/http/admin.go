@@ -56,7 +56,7 @@ func (h *Handlers) handleAdminListUsers(w http.ResponseWriter, req *http.Request
 			h.writeError(w, req, err)
 			return
 		}
-		out = append(out, userJSON(u, groupNames(groups), isAdmin))
+		out = append(out, h.adminUserJSON(u, groupNames(groups), isAdmin))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"users": out, "total": total})
 }
@@ -109,7 +109,7 @@ func (h *Handlers) handleAdminGetUser(w http.ResponseWriter, req *http.Request) 
 		h.writeError(w, req, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": userJSON(u, groupNames(groups), isAdmin)})
+	writeJSON(w, http.StatusOK, map[string]any{"user": h.adminUserJSON(u, groupNames(groups), isAdmin)})
 }
 
 type adminUpdateUserRequest struct {
@@ -169,7 +169,7 @@ func (h *Handlers) handleAdminUpdateUser(w http.ResponseWriter, req *http.Reques
 		h.writeError(w, req, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": userJSON(u, groupNames(groups), isAdmin)})
+	writeJSON(w, http.StatusOK, map[string]any{"user": h.adminUserJSON(u, groupNames(groups), isAdmin)})
 }
 
 // handleAdminDeleteUser hard-deletes a local user. Self-delete, the last
